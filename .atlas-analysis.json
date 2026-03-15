@@ -1,0 +1,91 @@
+{
+  "projectType": "ai-ml",
+  "projectName": "Espacios Seguros IA",
+  "projectDescription": "An AI-powered public space monitoring system using YOLO and DeepSORT to detect aggression, weapons, trash accumulation, and crowd density in real time via security cameras.",
+  "theme": "aspen",
+  "primaryColor": "#1E3A5F",
+  "lightColor": "#2B6CB0",
+  "darkColor": "#0F2544",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": ["introduction", "quickstart-local", "quickstart-colab"]
+          },
+          {
+            "group": "Concepts",
+            "pages": ["concepts/architecture", "concepts/detection-models", "concepts/tracking"]
+          },
+          {
+            "group": "Detection Modules",
+            "pages": [
+              "modules/aggression-detection",
+              "modules/weapon-detection",
+              "modules/trash-detection",
+              "modules/crowd-counting"
+            ]
+          },
+          {
+            "group": "Microservices",
+            "pages": [
+              "microservices/overview",
+              "microservices/deployment",
+              "microservices/gestion-usuarios",
+              "microservices/agresiones-service",
+              "microservices/alerta-congestion",
+              "microservices/conteo-zona",
+              "microservices/personas-detectadas"
+            ]
+          },
+          {
+            "group": "Frontend",
+            "pages": [
+              "frontend/overview",
+              "frontend/admin-panel",
+              "frontend/dashboards"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Users",
+            "pages": ["api/usuarios/register", "api/usuarios/login", "api/usuarios/manage"]
+          },
+          {
+            "group": "Detections",
+            "pages": ["api/agresiones", "api/armas", "api/basura", "api/conteo-zona"]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Real-time aggression detection using YOLO pose estimation and DeepSORT tracking",
+    "Weapon detection (bladed and firearms) via Roboflow-hosted custom YOLO model",
+    "Trash accumulation segmentation using YOLO segmentation models",
+    "Crowd density counting and zone-based people tracking",
+    "Microservices backend built with Spring Boot and MySQL",
+    "HTML/JS frontend dashboard with admin panel and per-module views",
+    "Docker Compose deployment for all backend services",
+    "Google Colab support for cloud-based video processing"
+  ],
+  "publicApiSurface": [
+    "POST /usuarios/registro",
+    "POST /usuarios/login",
+    "GET /usuarios/show",
+    "PUT /usuarios/{id}/password",
+    "PUT /usuarios/{id}/rol",
+    "PUT /usuarios/{id}/status",
+    "POST /agresiones",
+    "GET /agresiones",
+    "GET /agresiones/{id}",
+    "GET /agresiones/count",
+    "GET /agresiones/ping"
+  ]
+}
