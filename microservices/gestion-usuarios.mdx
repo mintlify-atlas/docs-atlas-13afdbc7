@@ -1,0 +1,220 @@
+---
+title: 'User management service'
+description: 'REST API reference for the gestion-usuarios-service: registration, login, role assignment, password reset, and account status.'
+---
+
+The user management service handles all operator accounts for the Espacios Seguros IA dashboard. It runs on port `8081` and stores records in the `usuario` table of the shared `servicio` database.
+
+## Technology
+
+- **Spring Boot 3.x**, Java 17
+- **Spring Security** with `BCryptPasswordEncoder` — passwords are never stored in plain text
+- **Spring Data JPA** / Hibernate
+- Base path: `/usuarios`
+
+## Data model
+
+The `Usuario` entity maps to the `usuario` table.
+
+| Field | Java type | Column | Description |
+|---|---|---|---|
+| `id` | `int` | `id` (PK, auto-increment) | Unique identifier |
+| `nombre` | `String` | `nombre` | Username used for login; must be unique |
+| `password` | `String` | `password` | BCrypt-hashed password |
+| `rol` | `int` | `rol` | `0` = administrator, `1` = standard user |
+| `status` | `boolean` | `status` | `true` = active account, `false` = deactivated |
+
+### User roles
+
+| Value | Meaning |
+|---|---|
+| `0` | Administrator — full access to the dashboard and all management operations |
+| `1` | Standard user — read-only or limited access |
+
+## Endpoints
+
+### Register a user
+
+```
+POST /usuarios/registro
+```
+
+Creates a new account. The service hashes the plain-text password with BCrypt before persisting it. Returns `400 Bad Request` if the username is already taken.
+
+**Request body**
+
+```json
+{
+  "nombre": "operador1",
+  "password": "SecurePass123",
+  "rol": 1,
+  "status": true
+}
+```
+
+**Response — 200 OK**
+
+```
+Usuario registrado con exito
+```
+
+**Response — 400 Bad Request**
+
+```
+Ya existe una cuenta con este nombre
+```
+
+---
+
+### Log in
+
+```
+POST /usuarios/login
+```
+
+Validates credentials. The service retrieves the user by `nombre` and verifies the password with BCrypt. Returns the full `Usuario` object on success, or `401 Unauthorized` on failure.
+
+**Request body**
+
+```json
+{
+  "nombre": "operador1",
+  "password": "SecurePass123"
+}
+```
+
+**Response — 200 OK**
+
+```json
+{
+  "id": 1,
+  "nombre": "operador1",
+  "password": "$2a$10$...",
+  "rol": 1,
+  "status": true
+}
+```
+
+<Note>
+  The login response includes the BCrypt-hashed password field. Consider projecting this out in a future version to avoid exposing the hash to front-end clients.
+</Note>
+
+---
+
+### List active users
+
+```
+GET /usuarios/show
+```
+
+Returns all users whose `status` is `true`.
+
+**Response — 200 OK**
+
+```json
+[
+  {
+    "id": 1,
+    "nombre": "operador1",
+    "password": "$2a$10$...",
+    "rol": 1,
+    "status": true
+  }
+]
+```
+
+---
+
+### Reset a user's password
+
+```
+PUT /usuarios/{id}/password
+```
+
+Replaces the stored password for the given user. The new password is BCrypt-encoded before saving. Returns `404` if the user does not exist.
+
+**Path parameter**
+
+| Parameter | Type | Description |
+|---|---|---|
+| `id` | `Long` | User ID |
+
+**Request body** (plain string)
+
+```
+"NewSecurePass456"
+```
+
+**Response — 200 OK**
+
+```
+Contraseña actualizada con exito
+```
+
+---
+
+### Change a user's role
+
+```
+PUT /usuarios/{id}/rol
+```
+
+Updates the `rol` field for the given user. Returns `404` if the user does not exist.
+
+**Path parameter**
+
+| Parameter | Type | Description |
+|---|---|---|
+| `id` | `Long` | User ID |
+
+**Request body** (integer)
+
+```json
+0
+```
+
+**Response — 200 OK**
+
+```
+Rol actualizado con exito
+```
+
+---
+
+### Change a user's status
+
+```
+PUT /usuarios/{id}/status
+```
+
+Activates (`true`) or deactivates (`false`) the given account. Deactivated users are excluded from `GET /usuarios/show`. Returns `404` if the user does not exist.
+
+**Path parameter**
+
+| Parameter | Type | Description |
+|---|---|---|
+| `id` | `Long` | User ID |
+
+**Request body** (boolean)
+
+```json
+false
+```
+
+**Response — 200 OK**
+
+```
+Status actualizado con exito
+```
+
+## Password security
+
+The service injects `BCryptPasswordEncoder` via Spring Security. All password storage and verification paths go through this encoder — plain-text passwords are never written to the database.
+
+```java
+// encode on register / password reset
+usuario.setPassword(passwordEncoder.encode(usuario.getPassword()));
+
+// verify on login
+passwordEncoder.matches(rawPassword, storedHash);
+```

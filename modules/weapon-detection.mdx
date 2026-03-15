@@ -1,0 +1,173 @@
+---
+title: "Weapon detection"
+description: "Detect bladed weapons and firearms in video using a Roboflow-hosted model and ByteTrack tracking."
+---
+
+The weapon detection module queries a Roboflow-hosted YOLO model on every video frame to identify two weapon classes, then tracks detected objects across frames with `sv.ByteTrack()` and writes alerts to a MySQL database. A configurable cooldown prevents duplicate records.
+
+<Warning>
+  You need a valid Roboflow API key to load the model. Set your key before running the script. The project used is `weapon_detection_v2-rdpq3`, version 2, in workspace `m-qczea`.
+</Warning>
+
+## Overview
+
+- **Model:** Roboflow hosted model — `weapon_detection_v2-rdpq3` version 2
+- **Classes:** `0` = `arma_blanca` (bladed weapon), `1` = `arma_fuego` (firearm)
+- **Tracker:** `sv.ByteTrack()` from the [Supervision](https://supervision.roboflow.com) library
+- **Cooldown:** Global 60-second minimum between database inserts (`COOLDOWN_SECONDS = 60.0`)
+
+## Setup
+
+<Tabs>
+  <Tab title="Colab">
+    <Steps>
+      <Step title="Install dependencies">
+        ```bash
+        pip install roboflow supervision mysql-connector-python opencv-python
+        ```
+      </Step>
+
+      <Step title="Set configuration">
+        Edit the constants at the top of `weapon_detection_collab.py`:
+
+        ```python
+        CONFIDENCE_THRESHOLD = 50   # minimum confidence (0–100)
+        IOU_THRESHOLD        = 0.5  # overlap threshold for NMS
+        COOLDOWN_SECONDS     = 60.0 # seconds between DB inserts
+
+        VIDEO_SOURCE = "video3.mp4"
+        OUTPUT_NAME  = "video_procesado_final.mp4"
+        ```
+      </Step>
+
+      <Step title="Load the Roboflow model">
+        ```python
+        from roboflow import Roboflow
+
+        rf      = Roboflow(api_key="YOUR_API_KEY")
+        project = rf.workspace("m-qczea").project("weapon_detection_v2-rdpq3")
+        version = project.version(2)
+        model   = version.model
+        ```
+      </Step>
+
+      <Step title="Run inference">
+        Upload your video to the Colab session, then execute the script. The annotated output is saved to `OUTPUT_NAME`.
+      </Step>
+    </Steps>
+  </Tab>
+
+  <Tab title="Local">
+    <Steps>
+      <Step title="Use the local directory">
+        A `weapon_detection_local/` directory is provided for running inference without Colab-specific patches. Copy `weapon_detection_collab.py` there and remove the `google.colab` and `IPython.display` imports.
+      </Step>
+
+      <Step title="Install dependencies">
+        ```bash
+        pip install roboflow supervision mysql-connector-python opencv-python
+        ```
+      </Step>
+
+      <Step title="Replace the display call">
+        Replace `cv2_imshow(...)` with `cv2.imshow("frame", ...)` and add a `cv2.waitKey(1)` call in the main loop.
+      </Step>
+
+      <Step title="Run the script">
+        ```bash
+        python weapon_detection_local/weapon_detection_collab.py
+        ```
+      </Step>
+    </Steps>
+  </Tab>
+</Tabs>
+
+## Main inference loop
+
+```python
+tracker        = sv.ByteTrack()
+box_annotator  = sv.BoxAnnotator()
+label_annotator = sv.LabelAnnotator()
+
+while cap.isOpened():
+    ret, frame = cap.read()
+    if not ret:
+        break
+
+    # Query Roboflow API
+    results    = model.predict(frame, confidence=CONFIDENCE_THRESHOLD, overlap=IOU_THRESHOLD).json()
+    detections = sv.Detections.from_inference(results)
+
+    if len(detections) > 0:
+        detections   = tracker.update_with_detections(detections)
+        tracker_ids  = detections.tracker_id
+        confidences  = detections.confidence
+        class_names  = detections['class_name']
+
+        if tracker_ids is not None:
+            labels = []
+            for tracker_id, class_name, confidence in zip(tracker_ids, class_names, confidences):
+                labels.append(f"ID:{tracker_id} {class_name} {confidence:.2f}")
+                insert_into_db(track_id=int(tracker_id), class_name=class_name)
+
+            frame = box_annotator.annotate(scene=frame, detections=detections)
+            frame = label_annotator.annotate(scene=frame, detections=detections, labels=labels)
+
+    video_writer.write(frame)
+```
+
+## Database insert function
+
+The `insert_into_db()` function enforces the global cooldown and translates numeric class IDs to human-readable strings before writing:
+
+```python
+def insert_into_db(track_id, class_name):
+    global last_global_alert_time
+    current_time = time.time()
+
+    tipo_arma = str(class_name)
+    if tipo_arma == "0":
+        tipo_arma = "arma_blanca"
+    elif tipo_arma == "1":
+        tipo_arma = "arma_fuego"
+
+    time_since_last = current_time - last_global_alert_time
+    if time_since_last < COOLDOWN_SECONDS:
+        print(f" Cooldown activo. Ignorando ID {track_id}. Faltan {int(COOLDOWN_SECONDS - time_since_last)}s")
+        return
+
+    try:
+        conn   = mysql.connector.connect(**DB_CONFIG)
+        cursor = conn.cursor()
+        query  = "INSERT INTO armas_deteccion (id_persona, tipo_arma) VALUES (%s, %s)"
+        cursor.execute(query, (track_id, str(tipo_arma)))
+        conn.commit()
+        last_global_alert_time = current_time
+        cursor.close()
+        conn.close()
+    except mysql.connector.Error as err:
+        print(f" Error SQL: {err}")
+```
+
+## Database schema
+
+Alerts are written to the `armas_deteccion` table:
+
+```sql
+INSERT INTO armas_deteccion (id_persona, tipo_arma) VALUES (%s, %s);
+```
+
+| Column | Type | Description |
+|---|---|---|
+| `id_persona` | INT | ByteTrack `tracker_id` for the detected object |
+| `tipo_arma` | VARCHAR | `arma_blanca` (class 0) or `arma_fuego` (class 1) |
+
+## Configuration reference
+
+| Variable | Default | Description |
+|---|---|---|
+| `CONFIDENCE_THRESHOLD` | `50` | Minimum confidence (0–100) to accept a detection from Roboflow |
+| `IOU_THRESHOLD` | `0.5` | Overlap threshold passed as `overlap` to the Roboflow predict call |
+| `COOLDOWN_SECONDS` | `60.0` | Minimum seconds between any two database inserts |
+| `VIDEO_SOURCE` | `"video3.mp4"` | Path to the input video file |
+| `OUTPUT_NAME` | `"video_procesado_final.mp4"` | Path for the annotated output video |

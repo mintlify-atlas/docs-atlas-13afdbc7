@@ -1,0 +1,255 @@
+---
+title: 'Detection dashboards'
+description: 'Reference for all Espacios Seguros IA dashboard pages: aggression events, congestion alerts, zone counting, weekly activity, trash detection, and IP camera viewer.'
+---
+
+Espacios Seguros IA includes six specialized dashboard pages, each backed by a dedicated microservice. Every page guards access by checking `sessionStorage` for an administrator session (`rol === 0`) and redirecting to `index.html` if the check fails.
+
+<Tip>
+  Start all microservices before opening the dashboards. Each page calls a different service on a different port. If a service is not running, the page either shows an empty chart or displays a browser alert with the connection error. See [Microservices deployment](/microservices/deployment) for startup instructions.
+</Tip>
+
+<Tabs>
+  <Tab title="Aggression">
+    ## Aggression dashboard
+
+    **File:** `agresiones_panel.html`  
+    **Service:** `agresiones-service` on port `8085`  
+    **Sidebar link:** Agresiones detectadas
+
+    This dashboard lets you review aggression events recorded by the YOLO/DeepSORT pipeline. You select a date-and-time range, click **Buscar**, and the page fetches all stored events from the service.
+
+    ### What it shows
+
+    - **Bar chart** — counts events broken down by `tipoAgresion` (aggression type) for the selected range.
+    - **Grouped alert list** — aggregates consecutive events within a 2-minute window into a single alert entry. Each entry shows the start and end timestamps, the number of people involved, and a badge with the aggression type(s).
+
+    The page defaults the date range to today (midnight → 23:59) on load and immediately fetches data.
+
+    ### API call
+
+    ```javascript fetch aggression events
+    async function cargarDatos() {
+      const res = await fetch("http://localhost:8085/agresiones");
+      agresiones = await res.json();
+      filtrarYMostrar();
+    }
+    ```
+
+    Date filtering is applied client-side: the full dataset is fetched once and then filtered by the `timestamp` field against the values in the **Desde** and **Hasta** inputs.
+
+    ### How to access
+
+    Open `agresiones_panel.html` directly, or click **Agresiones detectadas** in the offcanvas sidebar of any dashboard page.
+  </Tab>
+
+  <Tab title="Congestion">
+    ## Congestion alerts
+
+    **File:** `alertas.html`  
+    **Service:** `alerta-congestion-service` on port `8082`  
+    **Sidebar link:** Alertas congestión
+
+    This dashboard visualizes congestion alerts produced when crowd density in any grid zone exceeds a threshold. You select a date-and-time range and click **Filtrar** to query the service.
+
+    ### What it shows
+
+    - **Multi-zone line chart** — one dataset per zone (labeled `F{fila}C{columna}`), plotting the crowd count over time. Zones are auto-discovered from the returned data and assigned distinct HSL colors.
+    - **Congestion alert list** — highlights any zone/timestamp pair where the count is 5 or greater, displayed as red `list-group-item-danger` entries.
+
+    The page defaults the range to the last 24 hours on load and fetches immediately.
+
+    ### API call
+
+    ```javascript fetch congestion alerts
+    const res = await fetch(
+      `http://localhost:8082/alertas/get?desde=${
+        encodeURIComponent(desdeDate.toISOString())
+      }&hasta=${
+        encodeURIComponent(hastaDate.toISOString())
+      }`
+    );
+    const alertas = await res.json();
+    ```
+
+    The `desde` and `hasta` query parameters are ISO 8601 timestamps.
+
+    ### How to access
+
+    Open `alertas.html` directly, or click **Alertas congestión** in the offcanvas sidebar.
+  </Tab>
+
+  <Tab title="Zone counting">
+    ## Zone counting
+
+    **File:** `conteo_zona.html`  
+    **Service:** `conteo-zona-service` on port `8083`  
+    **Sidebar link:** Conteo por zona
+
+    This dashboard shows how many people were counted in each camera grid zone over a chosen time range.
+
+    ### What it shows
+
+    - **Grouped bar chart** — one dataset per zone, showing person counts at each timestamp. You can filter to a single zone using the **Zona** dropdown, which is populated dynamically from the returned data.
+
+    The page defaults the range from today midnight to tomorrow 23:59.
+
+    ### API call
+
+    ```javascript fetch zone counts
+    const response = await fetch(
+      `http://localhost:8083/conteo/por-rango?desde=${desde}&hasta=${hasta}`
+    );
+    const data = await response.json();
+    ```
+
+    Each record in the response contains `fila`, `columna`, `timestamp`, and `cantidad`. The page groups records by zone key `F{fila}C{columna}` and renders them on the chart.
+
+    ### How to access
+
+    Open `conteo_zona.html` directly, or click **Conteo por zona** in the offcanvas sidebar.
+  </Tab>
+
+  <Tab title="Activity">
+    ## Weekly activity view
+
+    **File:** `deteccion.html`  
+    **Service:** `personas_detectadas` on port `8084`  
+    **Sidebar link:** Actividad
+
+    This dashboard shows detection activity broken down by day of the week, giving you a heat-map-style overview of which days see the most foot traffic.
+
+    ### What it shows
+
+    - **Bar chart** — one bar per day of the week (Monday through Sunday). Bar opacity scales with the detection count, providing a visual density indicator.
+
+    You can narrow the query to a specific date range using the **Fecha inicio** and **Fecha fin** date pickers, then click **Filtrar**.
+
+    ### API call
+
+    ```javascript fetch weekly detection counts
+    let url = "http://localhost:8084/deteccion/por-dia-semana";
+    if (fechaInicio && fechaFin) {
+      url += `?fechaInicio=${fechaInicio}&fechaFin=${fechaFin}`;
+    }
+
+    fetch(url)
+      .then(response => response.json())
+      .then(data => {
+        const valores = diasOrdenados.map(dia => data[dia] || 0);
+        // render chart…
+      });
+    ```
+
+    The response is an object keyed by English day name (e.g., `{ "Monday": 42, "Tuesday": 17, … }`).
+
+    ### How to access
+
+    Open `deteccion.html` directly, or click **Actividad** in the offcanvas sidebar.
+  </Tab>
+
+  <Tab title="Trash">
+    ## Trash detection dashboard
+
+    **File:** `trash_dashboard.html`  
+    **External script:** `js/dashboard.js`  
+    **Service:** trash detection API on port `8080` at base path `/api`
+
+    This dashboard provides a comprehensive analytics view of trash detections captured by the YOLO model.
+
+    ### What it shows
+
+    - **Summary table** — all raw detection records from `GET /api/detections`.
+    - **Carousel of six Chart.js charts**, navigated with prev/next buttons:
+
+    | Chart | Type | Data source | Description |
+    |---|---|---|---|
+    | Detecciones Totales por Etiqueta | Bar | `GET /api/totales` | Total count per waste label |
+    | Proporción de Detecciones | Pie | `GET /api/proporciones` | Share of each label as a percentage |
+    | Evolución Temporal de Detecciones | Line | `GET /api/por-fecha` | Detection count per date |
+    | Detección Semanal | Radar | `GET /api/por-dia-semana` | Counts by day of week |
+    | Entre Semana vs Fin de Semana | Doughnut | `GET /api/conteo/entre-semana` + `GET /api/conteo/fin-semana` | Weekday vs weekend comparison |
+    | Basura Detectada por Día y Etiqueta | Grouped bar | `GET /api/conteo/desecho-dia` | Cross of day and waste label |
+
+    ### API calls
+
+    ```javascript dashboard.js data-fetching functions
+    const apiBase = 'http://localhost:8080/api';
+
+    async function fetchData() {
+      const res = await fetch(`${apiBase}/detections`);
+      return await res.json();
+    }
+
+    async function fetchTotals() {
+      const res = await fetch(`${apiBase}/totales`);
+      return await res.json();
+    }
+
+    async function fetchProportions() {
+      const res = await fetch(`${apiBase}/proporciones`);
+      return await res.json();
+    }
+
+    async function fetchByDate() {
+      const res = await fetch(`${apiBase}/por-fecha`);
+      return await res.json();
+    }
+
+    async function fetchByDayWeek() {
+      const res = await fetch(`${apiBase}/por-dia-semana`);
+      return await res.json();
+    }
+
+    async function fetchByWeek() {
+      const res = await fetch(`${apiBase}/conteo/entre-semana`);
+      return await res.json();
+    }
+
+    async function fetchByWeekend() {
+      const res = await fetch(`${apiBase}/conteo/fin-semana`);
+      return await res.json();
+    }
+
+    async function fetchByDayEtiqueta() {
+      const res = await fetch(`${apiBase}/conteo/desecho-dia`);
+      return await res.json();
+    }
+    ```
+
+    All fetches are fired in parallel on `DOMContentLoaded` and the charts are rendered once all promises resolve.
+
+    ### How to access
+
+    Open `trash_dashboard.html` directly, or click **Conteo de basura** in the top navbar of that page.
+  </Tab>
+
+  <Tab title="IP camera">
+    ## IP camera viewer
+
+    **File:** `ip_cam.html`
+
+    This page provides a full-viewport video player for reviewing live or recorded footage. It does not call any microservice API — it renders `<video>` elements pointing at local MP4 demo files or an external MJPEG stream URL.
+
+    ### What it shows
+
+    Two `<video>` elements with `autoplay` and `muted` attributes:
+
+    - `../src/demos/deteccion.mp4` — person detection demo
+    - `../src/demos/agresion.mp4` — aggression detection demo
+
+    To connect a real IP camera that provides an MJPEG stream, replace the `<video>` element with an `<img>` tag pointing at the camera's stream URL:
+
+    ```html MJPEG stream (alternative)
+    <img id="stream"
+         src="http://<camera-ip>:<port>/mjpg/video.mjpg"
+         alt="Stream cámara IP en vivo" />
+    ```
+
+    ### How to access
+
+    Click the **Cámara IP en vivo** button in the top navbar of any dashboard page (agresiones_panel.html, alertas.html, conteo_zona.html, or deteccion.html). You can also open `ip_cam.html` directly.
+
+    Use the **← Volver** link in the navbar to return to `deteccion.html`.
+  </Tab>
+</Tabs>

@@ -1,0 +1,226 @@
+---
+title: "Manage users"
+description: "List active users and update their passwords, roles, and status."
+---
+
+<Info>
+  Base URL: `http://localhost:8081`
+</Info>
+
+The user management endpoints let you list all active accounts and update individual user attributes. All mutation endpoints require the user's numeric `id` as a path parameter.
+
+---
+
+## List active users
+
+```
+GET /usuarios/show
+```
+
+Returns all users whose `status` is `true`.
+
+### Response — 200 OK
+
+An array of `Usuario` objects.
+
+<ResponseField name="id" type="number">
+  Auto-generated unique identifier.
+</ResponseField>
+
+<ResponseField name="nombre" type="string">
+  Username.
+</ResponseField>
+
+<ResponseField name="password" type="string">
+  Stored password value.
+</ResponseField>
+
+<ResponseField name="rol" type="number">
+  `0` = admin, `1` = user.
+</ResponseField>
+
+<ResponseField name="status" type="boolean">
+  Always `true` for results returned by this endpoint.
+</ResponseField>
+
+<CodeGroup>
+
+```bash curl
+curl http://localhost:8081/usuarios/show
+```
+
+```javascript JavaScript
+const response = await fetch('http://localhost:8081/usuarios/show');
+const usuarios = await response.json();
+console.log(usuarios);
+```
+
+</CodeGroup>
+
+**Example response**
+
+```json
+[
+  { "id": 1, "nombre": "admin", "password": "admin123", "rol": 0, "status": true },
+  { "id": 3, "nombre": "ana_lopez", "password": "s3cur3pass", "rol": 1, "status": true }
+]
+```
+
+---
+
+## Reset password
+
+```
+PUT /usuarios/{id}/password
+```
+
+Updates the password for a specific user.
+
+### Path parameters
+
+<ParamField path="id" type="number" required>
+  The numeric ID of the user to update.
+</ParamField>
+
+### Request body
+
+Send the new password as a raw string (not JSON-encoded).
+
+<ParamField body="nuevaPass" type="string" required>
+  The replacement password value.
+</ParamField>
+
+### Response
+
+| Status | Body                            |
+|--------|---------------------------------|
+| `200`  | `Contraseña actualizada con exito` |
+| `404`  | `Usuario no encontrado`         |
+
+<CodeGroup>
+
+```bash curl
+curl --request PUT \
+  --url http://localhost:8081/usuarios/3/password \
+  --header 'Content-Type: text/plain' \
+  --data 'nuevaPass456'
+```
+
+```javascript JavaScript
+const response = await fetch('http://localhost:8081/usuarios/3/password', {
+  method: 'PUT',
+  headers: { 'Content-Type': 'text/plain' },
+  body: 'nuevaPass456',
+});
+
+const message = await response.text();
+console.log(message); // "Contraseña actualizada con exito"
+```
+
+</CodeGroup>
+
+---
+
+## Change role
+
+```
+PUT /usuarios/{id}/rol
+```
+
+Assigns a new role to a user.
+
+### Path parameters
+
+<ParamField path="id" type="number" required>
+  The numeric ID of the user to update.
+</ParamField>
+
+### Request body
+
+Send the role as a raw integer (not JSON-encoded).
+
+<ParamField body="nuevoRol" type="number" required>
+  The new role value. `0` = admin, `1` = user.
+</ParamField>
+
+### Response
+
+| Status | Body                       |
+|--------|----------------------------|
+| `200`  | `Rol actualizado con exito` |
+| `404`  | `Usuario no encontrado`    |
+
+<CodeGroup>
+
+```bash curl
+curl --request PUT \
+  --url http://localhost:8081/usuarios/3/rol \
+  --header 'Content-Type: application/json' \
+  --data '0'
+```
+
+```javascript JavaScript
+const response = await fetch('http://localhost:8081/usuarios/3/rol', {
+  method: 'PUT',
+  headers: { 'Content-Type': 'application/json' },
+  body: '0',
+});
+
+const message = await response.text();
+console.log(message); // "Rol actualizado con exito"
+```
+
+</CodeGroup>
+
+---
+
+## Change status
+
+```
+PUT /usuarios/{id}/status
+```
+
+Activates or deactivates a user account. Setting `status` to `false` effectively soft-deletes the user — they will no longer appear in `GET /usuarios/show`.
+
+### Path parameters
+
+<ParamField path="id" type="number" required>
+  The numeric ID of the user to update.
+</ParamField>
+
+### Request body
+
+Send the status as a raw boolean (not JSON-encoded).
+
+<ParamField body="nuevoStatus" type="boolean" required>
+  `true` to activate the account, `false` to deactivate it.
+</ParamField>
+
+### Response
+
+| Status | Body                          |
+|--------|-------------------------------|
+| `200`  | `Status actualizado con exito` |
+| `404`  | `Usuario no encontrado`       |
+
+<CodeGroup>
+
+```bash curl
+curl --request PUT \
+  --url http://localhost:8081/usuarios/3/status \
+  --header 'Content-Type: application/json' \
+  --data 'false'
+```
+
+```javascript JavaScript
+const response = await fetch('http://localhost:8081/usuarios/3/status', {
+  method: 'PUT',
+  headers: { 'Content-Type': 'application/json' },
+  body: 'false',
+});
+
+const message = await response.text();
+console.log(message); // "Status actualizado con exito"
+```
+
+</CodeGroup>

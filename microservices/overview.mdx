@@ -1,0 +1,83 @@
+---
+title: 'Microservices overview'
+description: 'Architecture overview of the Espacios Seguros IA Spring Boot microservices: what each service does, how they connect, and the shared database.'
+---
+
+Espacios Seguros IA decomposes its backend into five independent Spring Boot services. Each service owns a distinct domain—user management, aggression detection, congestion alerting, zone counting, or person detection—and exposes a REST API on its own port. All five services share a single MySQL 8 database named `servicio` and communicate over a Docker bridge network called `micro-red`.
+
+## Service inventory
+
+| Service | Container name | Host port | Purpose |
+|---|---|---|---|
+| `gestion-usuarios-service` | `gestion-usuarios-service` | `8081` | User registration, authentication, role management, and account status |
+| `alerta-congestion-service` | `alerta-congestion-service` | `8082` | Stores and queries congestion alerts produced by the vision pipeline |
+| `conteo-zona-service` | `conteo-zona-service` | `8083` | Stores and queries per-zone crowd counts produced by the vision pipeline |
+| `personas_detectadas` | `personas_detectadas` | `8084` | Aggregates detected-person records; provides day-of-week breakdown |
+| `agresiones-service` | `agresiones-service` | `8085` | Stores and queries aggression-detection events produced by the YOLO/DeepSORT pipeline |
+
+## Architecture
+
+All services follow the same structural pattern:
+
+- **Spring Boot 3.x** application compiled with Java 17.
+- **Spring Data JPA** with Hibernate auto-DDL writes tables into the shared `servicio` database.
+- **Spring Security** configured to permit all requests (CORS `*`) — suitable for internal deployment behind a reverse proxy.
+- Tables are created automatically on first startup (`spring.jpa.hibernate.ddl-auto=update` or `create-drop`).
+
+```
+┌──────────────────────────────────────────────────────────┐
+│                     micro-red (bridge)                   │
+│                                                          │
+│  :8081  gestion-usuarios-service  ──┐                    │
+│  :8082  alerta-congestion-service ──┤                    │
+│  :8083  conteo-zona-service       ──┼──► mysql-db :3306  │
+│  :8084  personas_detectadas       ──┤    (servicio DB)   │
+│  :8085  agresiones-service        ──┘                    │
+└──────────────────────────────────────────────────────────┘
+```
+
+## Shared environment variables
+
+Every Spring Boot service receives the same three datasource environment variables at runtime:
+
+| Variable | Value in docker-compose.yml | Description |
+|---|---|---|
+| `SPRING_DATASOURCE_URL` | `jdbc:mysql://mysql-db:3306/servicio` | JDBC URL pointing at the `mysql-db` container |
+| `SPRING_DATASOURCE_USERNAME` | `root` | MySQL username |
+| `SPRING_DATASOURCE_PASSWORD` | `mosca_311` | MySQL password (change in production) |
+
+The MySQL container itself also reads:
+
+| Variable | Value | Description |
+|---|---|---|
+| `MYSQL_ROOT_PASSWORD` | `mosca_311` | Root account password |
+| `MYSQL_DATABASE` | `servicio` | Database created on first boot |
+| `MYSQL_PASSWORD` | `mosca_311` | Additional password alias |
+
+## Docker network
+
+All containers join the `micro-red` network (driver: `bridge`). Service-to-service communication uses Docker's internal DNS, so services reach the database at `mysql-db:3306` rather than `localhost`.
+
+## Data persistence
+
+MySQL data is stored in the named volume `mysql-data`, which survives `docker compose down`. Run `docker compose down -v` only if you want to wipe all data.
+
+## Service pages
+
+<CardGroup cols={2}>
+  <Card title="User management" icon="users" href="/microservices/gestion-usuarios">
+    Registration, login, role assignment, and account status for operators.
+  </Card>
+  <Card title="Aggression detection" icon="shield-alert" href="/microservices/agresiones-service">
+    Stores YOLO/DeepSORT aggression events with pose and velocity metadata.
+  </Card>
+  <Card title="Congestion alerts" icon="triangle-alert" href="/microservices/alerta-congestion">
+    Persists and queries grid-based crowd-density alerts by time range.
+  </Card>
+  <Card title="Zone counting" icon="grid-2x2" href="/microservices/conteo-zona">
+    Persists and queries per-zone person counts by exact timestamp or range.
+  </Card>
+  <Card title="Detected persons" icon="scan-face" href="/microservices/personas-detectadas">
+    Aggregates raw detection records and returns counts grouped by day of week.
+  </Card>
+</CardGroup>

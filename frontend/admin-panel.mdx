@@ -1,0 +1,103 @@
+---
+title: 'Admin panel'
+description: 'User management interface in admin_panel.html: create users, change roles, reset passwords, and toggle account status.'
+---
+
+The admin panel (`admin_panel.html`) is the central hub for managing operator accounts. It lists all active users and lets you create new ones, change their roles, reset their passwords, and activate or deactivate their accounts.
+
+<Note>
+  This page is restricted to administrators. If the session stored in `sessionStorage` is missing or has `rol !== 0`, the page redirects immediately to `index.html`.
+</Note>
+
+## Accessing the panel
+
+Log in with an administrator account (`rol = 0`). The login page redirects you to `admin_panel.html` automatically. You can also reach it from the **Usuarios** link in the sidebar of any other dashboard page.
+
+## Features
+
+### Create a user
+
+The **Crear nuevo usuario** form at the top of the page lets you add an operator account.
+
+<Steps>
+  <Step title="Fill in the form">
+    Enter a **Nombre** (username), **Contraseña** (password), and select a **Rol** — either `Admin` (0) or `Usuario común` (1).
+  </Step>
+  <Step title="Submit">
+    Click **Crear usuario**. The panel sends a `POST` request to the registration endpoint and refreshes the user table on success.
+  </Step>
+</Steps>
+
+```javascript create user API call
+const nuevoUsuario = {
+  nombre: document.getElementById("newNombre").value,
+  password: document.getElementById("newPassword").value,
+  rol: parseInt(document.getElementById("newRol").value),
+  status: true,
+};
+
+const res = await fetch("http://localhost:8081/usuarios/registro", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(nuevoUsuario),
+});
+```
+
+### List active users
+
+On page load, the panel fetches all users whose `status` is `true` and renders them in the **Usuarios activos** table.
+
+```javascript load user list
+const res = await fetch("http://localhost:8081/usuarios/show");
+const usuarios = await res.json();
+```
+
+The table shows each user's **ID**, **Nombre**, **Rol** (as a dropdown), **Activo** (as a checkbox), and an **Acciones** column with a password-reset button. Your own account is highlighted with a **Tú** badge.
+
+### Change a user's role
+
+Change the role dropdown in any row to switch a user between `Admin` (0) and `Usuario común` (1). The change is sent immediately without a separate save step.
+
+```javascript change role API call
+const res = await fetch(`http://localhost:8081/usuarios/${id}/rol`, {
+  method: "PUT",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(nuevoRol),
+});
+```
+
+### Toggle account status
+
+Check or uncheck the **Activo** checkbox to activate or deactivate an account. Deactivated users no longer appear in the list after the next page load because `GET /usuarios/show` returns only active accounts.
+
+```javascript change status API call
+const res = await fetch(`http://localhost:8081/usuarios/${id}/status`, {
+  method: "PUT",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(nuevoStatus),
+});
+```
+
+### Reset a password
+
+Click **Cambiar contraseña** in the **Acciones** column. A `prompt()` dialog asks for the new password. The panel sends it to the password-reset endpoint, where the service BCrypt-encodes it before saving.
+
+```javascript reset password API call
+fetch(`http://localhost:8081/usuarios/${id}/password`, {
+  method: "PUT",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(nuevaPass),
+});
+```
+
+## API summary
+
+| Action | Method | Endpoint |
+|---|---|---|
+| Load user list | `GET` | `http://localhost:8081/usuarios/show` |
+| Create user | `POST` | `http://localhost:8081/usuarios/registro` |
+| Change role | `PUT` | `http://localhost:8081/usuarios/{id}/rol` |
+| Toggle status | `PUT` | `http://localhost:8081/usuarios/{id}/status` |
+| Reset password | `PUT` | `http://localhost:8081/usuarios/{id}/password` |
+
+See the [user management service reference](/microservices/gestion-usuarios) for full request and response schemas.

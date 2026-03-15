@@ -1,0 +1,57 @@
+---
+title: "Introduction"
+description: "AI-powered public space monitoring using YOLO and DeepSORT for real-time safety detection."
+---
+
+# Espacios Seguros IA
+
+Espacios Seguros IA is an intelligent video surveillance system that monitors public spaces in real time. Using state-of-the-art computer vision models (YOLO and DeepSORT), the system automatically detects security incidents as they happen and can notify authorities or operators immediately.
+
+## What it detects
+
+<CardGroup cols={2}>
+  <Card title="Aggression" icon="person-falling-burst">
+    Detects physical confrontations between people using YOLO pose estimation — identifying head strikes, pushes, and aggressive movement patterns.
+  </Card>
+  <Card title="Weapons" icon="gun">
+    Identifies bladed weapons and firearms in video feeds using a custom-trained Roboflow model with real-time object tracking.
+  </Card>
+  <Card title="Trash accumulation" icon="trash">
+    Detects garbage buildup in public areas using YOLO segmentation to flag zones that require cleanup.
+  </Card>
+  <Card title="Crowd density" icon="people-group">
+    Counts people per zone and triggers congestion alerts when crowd density exceeds configurable thresholds.
+  </Card>
+</CardGroup>
+
+## System architecture
+
+The system is split into three layers:
+
+- **AI detection layer** — Python scripts running YOLO and DeepSORT on video sources (local or Google Colab)
+- **Backend microservices** — Spring Boot REST APIs backed by MySQL, deployed with Docker Compose
+- **Frontend dashboard** — HTML/JS interface for administrators to monitor alerts, manage users, and review detection events
+
+<CardGroup cols={2}>
+  <Card title="Run locally" icon="computer" href="/quickstart-local">
+    Process video files on your own machine with real-time output.
+  </Card>
+  <Card title="Run on Google Colab" icon="cloud" href="/quickstart-colab">
+    Use free GPU resources in the cloud for faster processing.
+  </Card>
+  <Card title="Architecture overview" icon="diagram-project" href="/concepts/architecture">
+    Understand how the detection layer, microservices, and frontend connect.
+  </Card>
+  <Card title="API Reference" icon="code" href="/api/agresiones">
+    Explore the REST API endpoints for all detection services.
+  </Card>
+</CardGroup>
+
+## Key capabilities
+
+- **Real-time processing** — Analyzes video frame-by-frame with configurable confidence thresholds
+- **Multi-detection** — Runs aggression, weapon, trash, and crowd modules independently
+- **Persistent storage** — All detection events are logged to MySQL with full metadata
+- **Role-based access** — Admin and standard user roles with session-based authentication
+- **Docker deployment** — All backend services containerized and orchestrated with Docker Compose
+- **Push notifications** — Architecture supports mobile push alerts when incidents are detected

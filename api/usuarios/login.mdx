@@ -1,0 +1,128 @@
+---
+title: "Login"
+description: "Authenticate a user and retrieve their account object."
+---
+
+<Info>
+  Base URL: `http://localhost:8081`
+</Info>
+
+## Endpoint
+
+```
+POST /usuarios/login
+```
+
+Validates credentials and returns the full `Usuario` object on success. The frontend stores this object in `sessionStorage` to maintain the session across page navigations.
+
+## Request body
+
+<ParamField body="nombre" type="string" required>
+  The username to authenticate.
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  The user's plain-text password.
+</ParamField>
+
+## Response
+
+### 200 OK
+
+Returns the authenticated `Usuario` object.
+
+<ResponseField name="id" type="number">
+  Auto-generated unique identifier for the user.
+</ResponseField>
+
+<ResponseField name="nombre" type="string">
+  The user's username.
+</ResponseField>
+
+<ResponseField name="password" type="string">
+  The stored password value (hashed or plain depending on service configuration).
+</ResponseField>
+
+<ResponseField name="rol" type="number">
+  Role of the user. `0` = admin, `1` = regular user.
+</ResponseField>
+
+<ResponseField name="status" type="boolean">
+  Whether the account is active.
+</ResponseField>
+
+### 401 Unauthorized
+
+Returned when the username does not exist or the password is incorrect. The response body is empty.
+
+## Session storage pattern
+
+The frontend persists the authenticated user object in the browser session after a successful login:
+
+```javascript
+const response = await fetch('http://localhost:8081/usuarios/login', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ nombre: 'ana_lopez', password: 's3cur3pass' }),
+});
+
+if (response.ok) {
+  const usuario = await response.json();
+  sessionStorage.setItem('usuario', JSON.stringify(usuario));
+} else {
+  console.error('Credenciales inválidas');
+}
+```
+
+You can retrieve the stored user on any page with:
+
+```javascript
+const usuario = JSON.parse(sessionStorage.getItem('usuario'));
+```
+
+## Examples
+
+<CodeGroup>
+
+```bash curl
+curl --request POST \
+  --url http://localhost:8081/usuarios/login \
+  --header 'Content-Type: application/json' \
+  --data '{"nombre": "ana_lopez", "password": "s3cur3pass"}'
+```
+
+```javascript JavaScript
+const response = await fetch('http://localhost:8081/usuarios/login', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    nombre: 'ana_lopez',
+    password: 's3cur3pass',
+  }),
+});
+
+if (response.ok) {
+  const usuario = await response.json();
+  sessionStorage.setItem('usuario', JSON.stringify(usuario));
+}
+```
+
+</CodeGroup>
+
+### Example response body
+
+```json
+{
+  "id": 3,
+  "nombre": "ana_lopez",
+  "password": "s3cur3pass",
+  "rol": 1,
+  "status": true
+}
+```
+
+## Error responses
+
+| Status | Cause                             |
+|--------|-----------------------------------|
+| `401`  | Invalid username or password      |

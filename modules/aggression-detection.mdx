@@ -1,0 +1,186 @@
+---
+title: "Aggression detection"
+description: "Detect physical altercations in video using YOLO11x-pose keypoints and custom heuristics."
+---
+
+The aggression detection module analyzes skeletal keypoints extracted from each video frame to identify physical confrontations between people. It uses `yolo11x-pose.pt` to estimate 17-point pose keypoints, then applies hand-speed, torso-speed, and proximity heuristics to classify the type of aggression.
+
+## How it works
+
+<Steps>
+  <Step title="Load the pose model">
+    Instantiate YOLO with the pose variant and open the input video:
+
+    ```python
+    from ultralytics import YOLO
+    model = YOLO("yolo11x-pose.pt")
+    cap = cv2.VideoCapture(input_video)
+    ```
+  </Step>
+
+  <Step title="Initialize motion history buffers">
+    For each person, the module keeps a rolling window of the last 8 positions for the right wrist (keypoint 9) and the torso (keypoint 2):
+
+    ```python
+    from collections import defaultdict, deque
+
+    hand_histories  = defaultdict(lambda: deque(maxlen=8))
+    torso_histories = defaultdict(lambda: deque(maxlen=8))
+    ```
+
+    The bounding-box tuple `tuple(box)` acts as the per-person key. Because YOLO does not assign persistent IDs in this script, the identity is approximated from the box coordinates.
+  </Step>
+
+  <Step title="Extract keypoints per frame">
+    On each frame, YOLO returns one set of 17 keypoints per detected person. The script stores the right-wrist position in `hand_histories` and the neck/torso position in `torso_histories`:
+
+    ```python
+    results = model.predict(frame, conf=0.4, verbose=False)[0]
+
+    for i, kp in enumerate(results.keypoints):
+        pts = kp.data[0].cpu().numpy()
+        person_pose = [(int(x), int(y)) for x, y, c in pts]
+        box = results.boxes[i].xyxy[0].cpu().numpy().astype(int)
+
+        person_id = tuple(box)
+        hand_histories[person_id].append(person_pose[9])
+        torso_histories[person_id].append(person_pose[2])
+    ```
+  </Step>
+
+  <Step title="Evaluate every pair of people">
+    For every pair `(i, j)` of detected people, compute hand speed and torso speed, then call `detect_aggression()`:
+
+    ```python
+    for i in range(len(keypoints_all)):
+        for j in range(i + 1, len(keypoints_all)):
+            hs_i = hand_speed(hand_histories[tuple(boxes[i])])
+            hs_j = hand_speed(hand_histories[tuple(boxes[j])])
+
+            if detect_aggression(
+                keypoints_all[i], keypoints_all[j],
+                hs_i, hs_j,
+                torso_histories[tuple(boxes[i])],
+                torso_histories[tuple(boxes[j])]
+            ):
+                # flag frame and log to database
+    ```
+  </Step>
+
+  <Step title="Write alert to database">
+    When an aggression is detected, the script classifies the type, then inserts a row into `agresiones_detectadas`.
+  </Step>
+</Steps>
+
+## Key functions
+
+<CodeGroup>
+
+```python euclidean() and hand_speed()
+def euclidean(p1, p2):
+    return np.linalg.norm(np.array(p1) - np.array(p2))
+
+def hand_speed(history):
+    if len(history) < 2:
+        return 0
+    speeds = [euclidean(history[i], history[i+1]) for i in range(len(history)-1)]
+    return np.mean(speeds)
+
+def torso_speed(history):
+    if len(history) < 2:
+        return 0
+    speeds = [euclidean(history[i], history[i+1]) for i in range(len(history)-1)]
+    return np.mean(speeds)
+```
+
+```python detect_aggression()
+def detect_aggression(pose1, pose2, hand_speed1, hand_speed2, torso_hist1, torso_hist2):
+    d = euclidean(pose1[2], pose2[2])
+    if d > 30:
+        return False
+
+    head2    = pose2[0]
+    hand_r   = pose1[9]
+    hand_l   = pose1[10]
+    golpe_cabeza = euclidean(hand_r, head2) < 60 or euclidean(hand_l, head2) < 60
+
+    movimiento_agresivo = hand_speed1 > 10 and hand_speed2 > 5
+
+    velocidad_torso1 = torso_speed(torso_hist1)
+    velocidad_torso2 = torso_speed(torso_hist2)
+    empujon = velocidad_torso1 > 10 or velocidad_torso2 > 10
+
+    jaloneo = golpe_cabeza and (hand_speed1 > 5 or hand_speed2 > 5)
+
+    torso_movimiento_suficiente = velocidad_torso1 > 3 or velocidad_torso2 > 3
+
+    return (
+        golpe_cabeza
+        or (movimiento_agresivo and torso_movimiento_suficiente and d < 30)
+        or empujon
+        or jaloneo
+    )
+```
+
+</CodeGroup>
+
+## Detection logic
+
+All checks are relative to pixel distances in the source resolution. Tune the thresholds when the camera is at a different height or uses a different lens.
+
+| Condition | Rule |
+|---|---|
+| **Proximity** | Torso-to-torso distance (keypoint 2) `< 30 px` |
+| **Head strike** | Right hand (kp 9) or left hand (kp 10) within `60 px` of opponent's head (kp 0) |
+| **Aggressive movement** | `hand_speed > 10` for person 1 AND `hand_speed > 5` for person 2, plus sufficient torso motion |
+| **Push (empujón)** | Either person's `torso_speed > 10` |
+| **Drag/grab (jaloneo)** | Head-strike condition true AND either person's `hand_speed > 5` |
+
+When a frame triggers the aggression flag, the script classifies one or more types and stores them as a comma-separated string:
+
+```python
+tipos = []
+if golpe_cabeza:        tipos.append("golpe_cabeza")
+if movimiento_agresivo: tipos.append("movimiento_agresivo")
+if empujon:             tipos.append("empujon")
+if jaloneo:             tipos.append("jaloneo")
+```
+
+## Database schema
+
+Detected aggression events are written to the `agresiones_detectadas` table:
+
+```sql
+INSERT INTO agresiones_detectadas
+  (timestamp, video_nombre, frame_num, cant_personas,
+   id_involucrados, tipo_agresion, distancia_entre,
+   velocidad_manos, velocidad_torsos)
+VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s);
+```
+
+| Column | Type | Description |
+|---|---|---|
+| `timestamp` | DATETIME | Wall-clock time of the detection |
+| `video_nombre` | VARCHAR | Source video filename |
+| `frame_num` | INT | Frame index within the video |
+| `cant_personas` | INT | Total number of people detected in the frame |
+| `id_involucrados` | TEXT | Comma-separated bounding-box tuples of the two people involved |
+| `tipo_agresion` | VARCHAR | Comma-separated aggression type labels |
+| `distancia_entre` | FLOAT | Torso-to-torso pixel distance at detection time |
+| `velocidad_manos` | VARCHAR | Comma-separated mean hand speeds for each person |
+| `velocidad_torsos` | VARCHAR | Comma-separated mean torso speeds for each person |
+
+## Configuration
+
+You can adjust the following variables at the top of `agresiones.py`:
+
+| Variable | Default | Effect |
+|---|---|---|
+| `conf` in `model.predict()` | `0.4` | Minimum YOLO keypoint confidence. Lower to detect more people in poor lighting. |
+| Proximity threshold | `30 px` | Maximum torso distance for any aggression check to proceed. |
+| Head-strike radius | `60 px` | Maximum hand-to-head distance to count as a strike. |
+| Hand speed (attacker) | `10` | Mean pixel displacement per frame over the history window. |
+| Hand speed (defender) | `5` | Lower threshold for the defending person. |
+| Torso speed (push) | `10` | Triggers the push (`empujón`) label. |
+| Torso speed (minimum) | `3` | Guards against false positives when both people are nearly still. |
+| `deque(maxlen=8)` | `8 frames` | History window for speed calculation. Increase to smooth out noise; decrease to react faster. |

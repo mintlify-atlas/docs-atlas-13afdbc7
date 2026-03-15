@@ -1,0 +1,144 @@
+---
+title: "Google Colab quickstart"
+description: "Run Espacios Seguros IA detection scripts in the cloud using Google Colab's free GPU runtime."
+---
+
+Google Colab lets you run the detection scripts without a local GPU. You get a hosted Python environment with GPU acceleration, and you only need a browser to get started.
+
+<Info>
+  Google Colab provides free access to GPU runtimes (typically NVIDIA T4). This significantly speeds up YOLO inference compared to CPU-only local execution.
+</Info>
+
+## Setup and run
+
+<Steps>
+  <Step title="Open a Google Colab session">
+    Go to [colab.research.google.com](https://colab.research.google.com) and create a new notebook.
+
+    To enable GPU acceleration, go to **Runtime** → **Change runtime type** and select **T4 GPU** under Hardware accelerator.
+  </Step>
+
+  <Step title="Download the YOLO model">
+    Run the following cell to download the YOLOv8x weights directly into your Colab environment:
+
+    ```bash
+    !wget https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8x.pt
+    ```
+
+    The Colab scripts use `yolov8x` (extra-large) for maximum accuracy.
+  </Step>
+
+  <Step title="Upload your project files">
+    In the **Files** panel on the left sidebar, upload the script you want to run along with the downloaded `.pt` model file to the root of the Colab environment (`/content/`).
+
+    You should see both the script (e.g., `weapon_detection_collab.py`) and the model file (`yolov8x.pt`) listed at the top level.
+  </Step>
+
+  <Step title="Install dependencies">
+    Run the following cell to install the required Python packages:
+
+    <CodeGroup>
+
+    ```bash Install cell
+    !pip install ultralytics deep_sort_realtime
+    ```
+
+    ```bash Install cell (weapon detection)
+    !pip install ultralytics supervision roboflow mysql-connector-python
+    ```
+
+    </CodeGroup>
+
+    Use the standard install cell for most scripts. Use the weapon detection cell if you are running `weapon_detection_collab.py`, which additionally requires `supervision`, `roboflow`, and `mysql-connector-python`.
+  </Step>
+
+  <Step title="Run the detection script">
+    Execute the script from a new cell using the `!` prefix:
+
+    ```bash
+    !python nombre_del_archivo.py
+    ```
+
+    Replace `nombre_del_archivo.py` with the actual script name. See the tabs below for the exact command for each module.
+  </Step>
+</Steps>
+
+## Detection scripts
+
+Choose the script that matches the type of detection you want to run:
+
+<Tabs>
+  <Tab title="Weapon detection">
+    Detects bladed weapons and firearms using a custom Roboflow-hosted model with real-time tracking.
+
+    - **Tracker:** `sv.ByteTrack` (supervision library)
+    - **Inference:** Roboflow API
+    - **Storage:** MySQL — each detection event is persisted with metadata
+    - **Confidence threshold:** 50%
+    - **IOU threshold:** 0.5
+    - **Cooldown:** 60 seconds between repeated detections of the same object
+
+    ```bash
+    !python weapon_detection_collab.py
+    ```
+  </Tab>
+
+  <Tab title="Aggression detection">
+    Detects physical confrontations between people using YOLO pose estimation — identifying head strikes, pushes, and aggressive movement patterns.
+
+    ```bash
+    !python agresiones.py
+    ```
+  </Tab>
+
+  <Tab title="Aggression + weapons">
+    Combined module that runs both aggression and weapon detection in a single pass.
+
+    ```bash
+    !python armas_agresiones.py
+    ```
+  </Tab>
+
+  <Tab title="Crowd counting">
+    Counts people within defined zones and triggers congestion alerts when density exceeds configured thresholds.
+
+    ```bash
+    !python conteo_area.py
+    ```
+  </Tab>
+
+  <Tab title="Behavior detection">
+    Detects suspicious or unusual behavior patterns in public spaces.
+
+    ```bash
+    !python deteccion_comportamiento.py
+    ```
+  </Tab>
+
+  <Tab title="Trash detection">
+    Identifies garbage accumulation in public areas using YOLO segmentation.
+
+    <CodeGroup>
+
+    ```bash From image
+    !python trash_segmentation_prediction.py
+    ```
+
+    ```bash From video
+    !python trash_segmentation_video.py
+    ```
+
+    </CodeGroup>
+  </Tab>
+</Tabs>
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Local quickstart" icon="computer" href="/quickstart-local">
+    Run the weapon detection script directly on your machine with real-time output.
+  </Card>
+  <Card title="Detection modules" icon="diagram-project" href="/modules/aggression-detection">
+    Dive into how each detection module works and how to configure thresholds.
+  </Card>
+</CardGroup>

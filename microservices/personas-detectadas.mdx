@@ -1,0 +1,69 @@
+---
+title: 'Detected persons service'
+description: 'REST API reference for personas_detectadas: aggregating raw detection records and returning person counts grouped by day of week.'
+---
+
+The detected persons service reads from the `personas_detectadas` table, which the vision pipeline populates each time a new person track is confirmed. The service exposes an aggregation endpoint that groups detection counts by day of week, enabling the dashboard to display weekly traffic patterns.
+
+The service runs on port `8084`.
+
+## Technology
+
+- **Spring Boot 3.x**, Java 17
+- **Spring Data JPA** / Hibernate
+- **Spring Security** (all endpoints permitted)
+- Base path: `/deteccion`
+
+## Data model
+
+The `Deteccion` entity maps to the `personas_detectadas` table.
+
+| Field | Java type | Column | Description |
+|---|---|---|---|
+| `id` | `Integer` | `id` (PK, auto-increment) | Unique detection record identifier |
+| `personaId` | `Integer` | `persona_id` | DeepSORT track ID assigned to the detected person |
+| `timestampDetectado` | `LocalDateTime` | `timestamp_detectado` | Date and time the person was first detected in this track |
+
+<Info>
+  Each row represents a single confirmed person detection event. The same physical person may have multiple rows if they leave and re-enter the camera's field of view (new DeepSORT track).
+</Info>
+
+## Endpoints
+
+### Get detection counts by day of week
+
+```
+GET /deteccion/por-dia-semana
+```
+
+Returns a map of day-of-week names to total detection counts across all records in the table. The day names are derived from the `timestamp_detectado` column using a database-side `DAYNAME()` function.
+
+**Response — 200 OK**
+
+```json
+{
+  "Monday": 312,
+  "Tuesday": 289,
+  "Wednesday": 401,
+  "Thursday": 376,
+  "Friday": 518,
+  "Saturday": 643,
+  "Sunday": 210
+}
+```
+
+Only days that have at least one detection record appear in the response. If the database is empty, the endpoint returns an empty object `{}`.
+
+<Note>
+  The day names in the response are language-dependent on the MySQL server locale. A MySQL instance configured with `lc_time_names = en_US` returns English names (`Monday`, `Tuesday`, etc.).
+</Note>
+
+## Usage example
+
+Fetch the weekly detection breakdown and render it as a bar chart:
+
+```bash
+curl http://localhost:8084/deteccion/por-dia-semana
+```
+
+The dashboard consumes this endpoint on load to populate the weekly traffic chart. No query parameters are required.

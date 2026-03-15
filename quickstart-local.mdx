@@ -1,0 +1,109 @@
+---
+title: "Local quickstart"
+description: "Run Espacios Seguros IA detection scripts on your own machine with real-time video output."
+---
+
+This guide walks you through setting up and running the detection scripts locally. Running locally gives you real-time visual output, but requires a capable machine.
+
+<Warning>
+  Local execution is resource-intensive. Each detection script processes video frames using YOLO inference, which consumes significant CPU and RAM. A dedicated GPU is recommended for smooth real-time performance.
+</Warning>
+
+## Prerequisites
+
+Before you start, make sure you have the following:
+
+<CardGroup cols={3}>
+  <Card title="Python 3.13.3+" icon="python">
+    Download from [python.org](https://www.python.org/downloads/).
+  </Card>
+  <Card title="YOLO model file" icon="cube">
+    Download the `.pt` weights file from the Ultralytics releases page.
+  </Card>
+  <Card title="pip packages" icon="box">
+    `ultralytics` and `deep_sort_realtime` from PyPI.
+  </Card>
+</CardGroup>
+
+## Project structure
+
+Before running any script, your project root must contain a `models/` directory with the downloaded YOLO weights file:
+
+<Tree>
+  <Tree.Folder name="espacios_seguros_ia" defaultOpen>
+    <Tree.Folder name="models" defaultOpen>
+      <Tree.File name="yolov8m.pt" />
+    </Tree.Folder>
+    <Tree.Folder name="weapon_detection_local">
+      <Tree.File name="main.py" />
+    </Tree.Folder>
+  </Tree.Folder>
+</Tree>
+
+<Note>
+  The model filename in your `models/` directory must match exactly what your script references. For example, if the script loads `models/yolov8m.pt`, the file must be named `yolov8m.pt`, not `yolov8m-custom.pt`.
+</Note>
+
+## Setup and run
+
+<Steps>
+  <Step title="Download the YOLO model">
+    Download the YOLOv8m weights file and place it in the `models/` directory at the project root:
+
+    ```bash
+    mkdir -p models
+    curl -L https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8m.pt -o models/yolov8m.pt
+    ```
+
+    Alternatively, download the file manually from the [Ultralytics releases page](https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8m.pt) and move it into the `models/` folder.
+  </Step>
+
+  <Step title="Install Python dependencies">
+    Install the required packages using pip:
+
+    ```bash
+    pip install ultralytics deep_sort_realtime
+    ```
+  </Step>
+
+  <Step title="Navigate to the script directory">
+    Open a terminal and navigate to the folder containing the detection script you want to run. For the weapon detection module:
+
+    ```bash
+    cd weapon_detection_local
+    ```
+  </Step>
+
+  <Step title="Run the detection script">
+    Execute the main script:
+
+    ```bash
+    python main.py
+    ```
+
+    A window opens showing the video feed with real-time bounding boxes and tracking overlays. Press `q` to stop.
+  </Step>
+</Steps>
+
+## Available local scripts
+
+The following detection script is available to run locally:
+
+| Script | Location | What it detects |
+|--------|----------|-----------------|
+| `main.py` | `weapon_detection_local/` | Bladed weapons and firearms in video frames |
+
+<Tip>
+  To run other detection modules (aggression, trash, crowd counting), use the [Google Colab quickstart](/quickstart-colab) instead. Those scripts are optimized for cloud execution and require additional services such as Roboflow and MySQL.
+</Tip>
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Google Colab quickstart" icon="cloud" href="/quickstart-colab">
+    Run all detection modules in the cloud using free GPU resources.
+  </Card>
+  <Card title="Weapon detection module" icon="gun" href="/modules/weapon-detection">
+    Learn how the weapon detection model works and how to configure it.
+  </Card>
+</CardGroup>

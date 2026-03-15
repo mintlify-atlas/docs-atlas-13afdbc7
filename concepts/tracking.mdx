@@ -1,0 +1,173 @@
+---
+title: "Object tracking"
+description: "How DeepSORT and ByteTrack assign persistent IDs to detected objects across video frames."
+---
+
+Detection alone tells you *what* is in a frame. Tracking tells you *who*: it links the same physical person or object across consecutive frames by assigning a persistent `track_id`. Espacios Seguros IA uses two different tracking algorithms depending on the detection module.
+
+## Tracking algorithms
+
+<Tabs>
+  <Tab title="DeepSORT">
+    **Used in:** aggression detection (`agresiones.py`)
+
+    **Library:** `deep_sort_realtime`
+
+    DeepSORT (Deep Simple Online and Realtime Tracking) combines a Kalman filter for motion prediction with a deep appearance descriptor to re-identify objects after occlusion. In the aggression module, track identity is approximated using the bounding box tuple as a per-frame key rather than a full ReID embedding — the DeepSORT library dependency is declared but the aggression script derives its IDs directly from box coordinates:
+
+    ```python agresiones.py
+    person_id = tuple(box)  # (x1, y1, x2, y2) used as the history key
+    hand_histories[person_id].append(person_pose[9])
+    torso_histories[person_id].append(person_pose[2])
+    ```
+  </Tab>
+  <Tab title="ByteTrack">
+    **Used in:** weapon detection (`weapon_detection_collab.py`) and crowd counting (`conteo_area.py`)
+
+    **Library:** `supervision` (`sv.ByteTrack()`) and YOLO's built-in `bytetrack.yaml`
+
+    ByteTrack associates every detection — including low-confidence ones — with a tracklet, which reduces ID switches in crowded scenes. In the weapon module it is initialised explicitly:
+
+    ```python weapon_detection_collab.py
+    import supervision as sv
+
+    tracker = sv.ByteTrack()
+    # ...
+    detections = tracker.update_with_detections(detections)
+    track_id = detections.tracker_id  # stable integer ID per object
+    ```
+
+    In the crowd-counting module, ByteTrack is invoked through YOLO's built-in tracking interface:
+
+    ```python conteo_area.py
+    results = model.track(
+        frame,
+        persist=True,
+        conf=0.4,
+        classes=[0],
+        tracker="bytetrack.yaml",
+        verbose=False
+    )
+    ids = results[0].boxes.id.int().tolist()
+    ```
+  </Tab>
+</Tabs>
+
+## Why tracking matters: the cooldown system
+
+Without persistent IDs, the same weapon or aggression event would generate hundreds of duplicate database records — one per frame. The weapon detection module uses a global cooldown timer keyed to the track ID to prevent this:
+
+```python weapon_detection_collab.py
+COOLDOWN_SECONDS = 60.0  # minimum time between alerts
+
+last_global_alert_time = 0
+
+def insert_into_db(track_id, class_name):
+    global last_global_alert_time
+    current_time = time.time()
+
+    time_since_last = current_time - last_global_alert_time
+    if time_since_last < COOLDOWN_SECONDS:
+        print(f" Cooldown activo. Ignorando ID {track_id}. Faltan {int(COOLDOWN_SECONDS - time_since_last)}s")
+        return
+
+    # ... insert into DB and update last_global_alert_time
+    last_global_alert_time = current_time
+```
+
+Once a weapon event is written to the database, the system ignores all further detections (regardless of `track_id`) for 60 seconds.
+
+## Motion history queues in aggression detection
+
+The aggression module maintains rolling history buffers for each tracked person using `collections.deque` with `maxlen=8`. This means the queue always holds the last 8 frame positions and automatically discards older ones:
+
+```python agresiones.py
+from collections import defaultdict, deque
+
+hand_histories  = defaultdict(lambda: deque(maxlen=8))
+torso_histories = defaultdict(lambda: deque(maxlen=8))
+
+# Updated every frame for each detected person
+hand_histories[person_id].append(person_pose[9])   # right wrist (x, y)
+torso_histories[person_id].append(person_pose[2])  # torso keypoint (x, y)
+```
+
+These queues feed the speed calculation functions and the `detect_aggression()` logic.
+
+## Key functions
+
+<CodeGroup>
+
+```python euclidean distance
+def euclidean(p1, p2):
+    return np.linalg.norm(np.array(p1) - np.array(p2))
+```
+
+```python hand speed
+def hand_speed(history):
+    if len(history) < 2:
+        return 0
+    speeds = [euclidean(history[i], history[i+1]) for i in range(len(history)-1)]
+    return np.mean(speeds)
+```
+
+```python torso speed
+def torso_speed(history):
+    if len(history) < 2:
+        return 0
+    speeds = [euclidean(history[i], history[i+1]) for i in range(len(history)-1)]
+    return np.mean(speeds)
+```
+
+```python aggression detection
+def detect_aggression(pose1, pose2, hand_speed1, hand_speed2, torso_hist1, torso_hist2):
+    # Proximity gate: torso-to-torso distance must be <= 30px
+    d = euclidean(pose1[2], pose2[2])
+    if d > 30:
+        return False
+
+    head2   = pose2[0]   # target head
+    hand_r  = pose1[9]   # attacker right wrist
+    hand_l  = pose1[10]  # attacker left wrist
+
+    # Head strike: either hand within 60px of the other person's head
+    golpe_cabeza = euclidean(hand_r, head2) < 60 or euclidean(hand_l, head2) < 60
+
+    # Aggressive movement: both people moving hands fast
+    movimiento_agresivo = hand_speed1 > 10 and hand_speed2 > 5
+
+    # Push: torso moving faster than 10px/frame
+    velocidad_torso1 = torso_speed(torso_hist1)
+    velocidad_torso2 = torso_speed(torso_hist2)
+    empujon = velocidad_torso1 > 10 or velocidad_torso2 > 10
+
+    # Grab/pull: head strike combined with hand movement
+    jaloneo = golpe_cabeza and (hand_speed1 > 5 or hand_speed2 > 5)
+
+    torso_movimiento_suficiente = velocidad_torso1 > 3 or velocidad_torso2 > 3
+
+    return (
+        golpe_cabeza
+        or (movimiento_agresivo and torso_movimiento_suficiente and d < 30)
+        or empujon
+        or jaloneo
+    )
+```
+
+</CodeGroup>
+
+## Aggression detection logic summary
+
+The `detect_aggression()` function returns `True` when **any** of the following conditions holds:
+
+| Condition | Threshold | Description |
+|---|---|---|
+| **Proximity gate** | torso distance ≤ 30 px | Both people must be close before any other check runs |
+| **Head strike** (`golpe_cabeza`) | hand-to-head distance < 60 px | Either wrist within 60 px of the other person's head keypoint |
+| **Aggressive movement** (`movimiento_agresivo`) | hand speed > 10 px/frame (person 1) and > 5 (person 2), torso speed > 3 | Both people moving with high energy |
+| **Push** (`empujon`) | torso speed > 10 px/frame | Either person's torso translating rapidly |
+| **Grab/pull** (`jaloneo`) | head strike + hand speed > 5 px/frame | Head strike combined with hand movement |
+
+<Tip>
+  If you are getting too many false positives in crowded scenes, raise the proximity threshold from `30` to a higher value, or increase the torso-speed threshold for push detection above `10`. Conversely, if real aggressions are being missed, lower the hand-to-head distance threshold below `60` px.
+</Tip>

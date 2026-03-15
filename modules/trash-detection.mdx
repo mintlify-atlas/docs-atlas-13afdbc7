@@ -1,0 +1,108 @@
+---
+title: "Trash detection"
+description: "Detect and segment garbage areas in video or images using a fine-tuned YOLO segmentation model."
+---
+
+The trash detection module uses a fine-tuned YOLOv8 model to identify and outline garbage in public spaces. Two scripts cover the two main use cases: processing a full video file and running a single-image prediction.
+
+<Info>
+  Both scripts require a trained segmentation model checkpoint. The default path is `runs/detect/yolov8m_entrenamiento8/weights/best.pt`. If you trained the model with a different experiment name, update the path accordingly.
+</Info>
+
+## Overview
+
+- **Model:** YOLOv8m segmentation — fine-tuned weights at `runs/detect/yolov8m_entrenamiento8/weights/best.pt`
+- **Task:** Instance segmentation of garbage regions (outputs polygon masks in addition to bounding boxes)
+- **Video mode:** Processes frame-by-frame with `model.track()` for persistent object IDs across frames
+- **Image mode:** Runs a single inference pass with `model()` at a configurable confidence threshold
+
+## Segmentation vs. bounding box detection
+
+Unlike a plain detection model that draws rectangles, a segmentation model produces a **pixel-level mask** for each detected object. This lets you measure the exact area covered by garbage, overlay colored fills, and count distinct trash piles even when they overlap.
+
+## Running the module
+
+<Tabs>
+  <Tab title="Video mode">
+    `trash_segmentation_video.py` opens a video file, runs tracking inference on every frame, and displays the annotated output in a window.
+
+    <CodeGroup>
+
+    ```python trash_segmentation_video.py
+    import cv2
+    from ultralytics import YOLO
+
+    model = YOLO('runs/detect/yolov8m_entrenamiento8/weights/best.pt')
+    cap   = cv2.VideoCapture('Service Project/images/video/Trash_Segmentation.mp4')
+
+    while cap.isOpened():
+        ret, frame = cap.read()
+        if not ret:
+            break
+        results   = model.track(frame, persist=True)
+        annotated = results[0].plot()
+        cv2.imshow('Detección de basura', annotated)
+        if cv2.waitKey(1) == ord('q'):
+            break
+
+    cap.release()
+    cv2.destroyAllWindows()
+
+    # Inspect the last batch of results after the loop
+    for res in results:
+        img_annot = res.plot()
+        cv2.imshow('Detección', img_annot)
+        cv2.waitKey(0)
+    ```
+
+    </CodeGroup>
+
+    Key points:
+
+    - `model.track(frame, persist=True)` activates ByteTrack so each garbage instance keeps the same ID across frames.
+    - `results[0].plot()` renders bounding boxes, class labels, confidence scores, and segmentation masks onto a copy of the frame.
+    - Press `q` to stop processing early.
+
+    To save the annotated video instead of displaying it, replace the `cv2.imshow` calls with a `cv2.VideoWriter` pipeline.
+  </Tab>
+
+  <Tab title="Image mode">
+    `trash_segmentation_prediction.py` runs inference on a single image and returns results you can inspect or pass to downstream code.
+
+    <CodeGroup>
+
+    ```python trash_segmentation_prediction.py
+    from ultralytics import YOLO
+
+    model   = YOLO('runs/detect/yolov8m_entrenamiento8/weights/best.pt')
+    results = model(
+        'Service Project/images/prediction/predictionImage.jpg',
+        conf=0.25
+    )
+    ```
+
+    </CodeGroup>
+
+    Key points:
+
+    - `conf=0.25` — detections below 25 % confidence are discarded. Lower this value if small or distant trash piles are being missed.
+    - `results` is a list of `ultralytics.engine.results.Results` objects. Each object exposes `.boxes`, `.masks`, and `.plot()` among other attributes.
+    - Call `results[0].plot()` to get an annotated NumPy array, or `results[0].save(filename="output.jpg")` to write it to disk.
+  </Tab>
+</Tabs>
+
+## Working with segmentation masks
+
+After inference you can access the raw mask data from the results object:
+
+```python
+results = model('predictionImage.jpg', conf=0.25)
+
+if results[0].masks is not None:
+    for mask in results[0].masks.data:
+        # mask is a torch.Tensor of shape (H, W) with values in [0, 1]
+        mask_np = mask.cpu().numpy()
+        # Use mask_np to calculate area, draw contours, etc.
+```
+
+This is useful for computing the proportion of a camera frame covered by garbage, or for triggering alerts when masked area exceeds a threshold.

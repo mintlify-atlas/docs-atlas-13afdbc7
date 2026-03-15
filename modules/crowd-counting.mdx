@@ -1,0 +1,180 @@
+---
+title: "Crowd counting and zone alerts"
+description: "Count people per zone and trigger congestion alerts using YOLOv8 tracking and a 2×2 grid overlay."
+---
+
+The crowd counting module divides the camera frame into a configurable grid, counts people per cell using YOLOv8 + ByteTrack, tracks how long each person stays in a zone, and writes batch alerts to MySQL when a cell exceeds the congestion threshold.
+
+## Overview
+
+- **Model:** `yolov8m.pt`
+- **Tracker:** ByteTrack via `tracker="bytetrack.yaml"` in `model.track()`
+- **Detected class:** `0` (person) only — `classes=[0]`
+- **Zone layout:** 2 rows × 2 columns grid (4 cells), derived automatically from frame dimensions
+- **Congestion threshold:** 5 people per cell (`umbral_concurrido = 5`)
+- **Database writes:** Batched every 5 seconds to reduce write pressure
+
+## Setup
+
+<Steps>
+  <Step title="Install dependencies">
+    ```bash
+    pip install ultralytics opencv-python mysql-connector-python numpy
+    ```
+  </Step>
+
+  <Step title="Configure paths and thresholds">
+    Edit the constants inside `main()` in `conteo_area.py`:
+
+    ```python
+    MODEL_PATH       = "yolov8m.pt"
+    INPUT_VIDEO_PATH = "personas_calle_3.mp4"  # use "0" for webcam
+    OUTPUT_VIDEO_PATH = "conteo_area_output.mp4"
+
+    grid_rows, grid_cols = 2, 2     # grid dimensions
+    umbral_concurrido    = 5        # persons per cell before alert
+    intervalo_zona       = 5        # log zone dwell time every 5 s
+    intervalo_conteo     = 3        # log zone count every 3 s
+    intervalo_batch      = 5        # flush DB buffers every 5 s
+    ```
+
+    <Note>
+      The grid is computed automatically from the video resolution:
+
+      ```python
+      cell_height = height // grid_rows
+      cell_width  = width  // grid_cols
+      ```
+
+      If you need non-uniform zones or a polygon boundary instead of a full-frame grid, you will need to replace the `fila`/`col` assignment logic with a point-in-polygon test using `cv2.pointPolygonTest()`.
+    </Note>
+  </Step>
+
+  <Step title="Configure the database connection">
+    Edit `conectar_bd()` with your MySQL host, credentials, and database name:
+
+    ```python
+    def conectar_bd():
+        db = mysql.connector.connect(
+            host="YOUR_DB_HOST",
+            user="YOUR_USER",
+            password="YOUR_PASSWORD",
+            database="esia"
+        )
+        return db, db.cursor()
+    ```
+  </Step>
+
+  <Step title="Run the script">
+    ```bash
+    python conteo_area.py
+    ```
+
+    The annotated video is saved to `OUTPUT_VIDEO_PATH`. Each person bounding box displays their track ID and cumulative dwell time in the current cell.
+  </Step>
+</Steps>
+
+## Detection and tracking loop
+
+```python
+results = model.track(
+    frame,
+    persist=True,
+    conf=0.4,
+    classes=[0],
+    tracker="bytetrack.yaml",
+    verbose=False
+)
+
+if results and results[0].boxes.id is not None:
+    ids   = results[0].boxes.id.int().tolist()
+    boxes = results[0].boxes.xyxy.cpu().numpy()
+
+    for box, id_persona in zip(boxes, ids):
+        id_persona = int(id_persona)
+        x1, y1, x2, y2 = map(int, box)
+
+        # Use the bottom-center point to assign the correct grid cell
+        cx   = (x1 + x2) // 2
+        cy   = y2  # bottom edge of the bounding box
+
+        fila = cy // cell_height
+        col  = cx // cell_width
+```
+
+Using the bottom-center point (`cy = y2`) rather than the box centroid improves accuracy for people who are partially in one cell but whose torso extends into another.
+
+## Zone dwell time tracking
+
+The module accumulates real elapsed time (via `delta_time`) for each person in each grid cell:
+
+```python
+if celda_actual.get(id_persona) != (fila, col):
+    # Person moved to a new cell — reset their timer
+    celda_actual[id_persona]           = (fila, col)
+    tiempo_celda[id_persona][(fila, col)] = 0
+else:
+    # Person still in the same cell — accumulate real time
+    tiempo_celda[id_persona][(fila, col)] += delta_time
+```
+
+Every `intervalo_zona` seconds, a dwell-time record is appended to `buffer_zona` for batch insert.
+
+## Congestion alerts
+
+When a cell's person count meets or exceeds `umbral_concurrido`, it is drawn in red and an alert record is staged:
+
+```python
+for i in range(grid_rows):
+    for j in range(grid_cols):
+        cantidad = int(grid_counts[i, j])
+
+        if cantidad >= umbral_concurrido:
+            buffer_alertas.append((i, j, cantidad))
+
+        color = (0, 0, 255) if cantidad >= umbral_concurrido else (0, 255, 0)
+        cv2.rectangle(frame, (j * cell_width, i * cell_height),
+                      ((j + 1) * cell_width, (i + 1) * cell_height), color, 2)
+```
+
+## Database schema
+
+The module writes to three tables, all flushed in a single batch every `intervalo_batch` seconds:
+
+```sql
+-- New person first seen
+INSERT INTO personas_detectadas (persona_id, timestamp_detectado)
+VALUES (%s, NOW());
+
+-- Dwell time per zone per person (logged every intervalo_zona seconds)
+INSERT INTO tiempo_en_zona (persona_id, fila, columna, tiempo_segundos, timestamp)
+VALUES (%s, %s, %s, %s, NOW());
+
+-- Count snapshot per zone
+INSERT INTO conteo_zona (fila, columna, cantidad, timestamp)
+VALUES (%s, %s, %s, NOW());
+
+-- Congestion alert when count >= umbral_concurrido
+INSERT INTO alertas_congestion (fila, columna, cantidad, fecha_creacion)
+VALUES (%s, %s, %s, NOW());
+```
+
+| Table | Key columns | Description |
+|---|---|---|
+| `personas_detectadas` | `persona_id`, `timestamp_detectado` | One row per unique track ID, inserted on first appearance |
+| `tiempo_en_zona` | `persona_id`, `fila`, `columna`, `tiempo_segundos` | Cumulative dwell time, logged in `intervalo_zona`-second increments |
+| `conteo_zona` | `fila`, `columna`, `cantidad` | Snapshot of person count per cell, logged every `intervalo_conteo` seconds |
+| `alertas_congestion` | `fila`, `columna`, `cantidad` | Records each cell that exceeded the congestion threshold |
+
+## Resource cleanup
+
+All resources (video capture, video writer, database cursor and connection) are released in a `finally` block to ensure clean shutdown even if an exception occurs mid-run:
+
+```python
+finally:
+    if cap:    cap.release()
+    if out:    out.release()
+    if cursor: cursor.close()
+    if db:     db.close()
+    cv2.destroyAllWindows()
+```

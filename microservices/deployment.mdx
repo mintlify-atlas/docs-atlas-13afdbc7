@@ -1,0 +1,217 @@
+---
+title: 'Deploying with Docker Compose'
+description: 'Step-by-step guide to building and running all Espacios Seguros IA microservices with Docker Compose.'
+---
+
+<Warning>
+  The `docker-compose.yml` file contains default credentials (`mosca_311`). Change `MYSQL_ROOT_PASSWORD`, `MYSQL_PASSWORD`, `SPRING_DATASOURCE_PASSWORD`, and the matching `MYSQL_ROOT_PASSWORD` values before deploying to any environment accessible from the internet.
+</Warning>
+
+## Prerequisites
+
+- [Docker](https://docs.docker.com/get-docker/) 24 or later
+- [Docker Compose](https://docs.docker.com/compose/install/) v2 (`docker compose` — note: no hyphen)
+- All microservice source directories present under the same parent folder that contains `docker-compose.yml`
+
+## docker-compose.yml
+
+```yaml docker-compose.yml
+services:
+  mysql-db:
+    image: mysql:8
+    container_name: mysql-db
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: mosca_311
+      MYSQL_DATABASE: servicio
+      MYSQL_PASSWORD: mosca_311
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    networks:
+      - micro-red
+
+  gestion-usuarios-service:
+    build:
+      context: ./gestion-usuarios-service
+    container_name: gestion-usuarios-service
+    depends_on:
+      - mysql-db
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql-db:3306/servicio
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: mosca_311
+    ports:
+      - "8081:8080"
+    networks:
+      - micro-red
+
+  alerta-congestion-service:
+    build:
+      context: ./alerta-congestion-service
+    container_name: alerta-congestion-service
+    depends_on:
+      - mysql-db
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql-db:3306/servicio
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: mosca_311
+    ports:
+      - "8082:8080"
+    networks:
+      - micro-red
+
+  conteo-zona-service:
+    build:
+      context: ./conteo-zona-service
+    container_name: conteo-zona-service
+    depends_on:
+      - mysql-db
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql-db:3306/servicio
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: mosca_311
+    ports:
+      - "8083:8080"
+    networks:
+      - micro-red
+
+  personas_detectadas:
+    build:
+      context: ./personas_detectadas
+    container_name: personas_detectadas
+    depends_on:
+      - mysql-db
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql-db:3306/servicio
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: mosca_311
+    ports:
+      - "8084:8080"
+    networks:
+      - micro-red
+
+  agresiones-service:
+    build:
+      context: ./agresiones-service
+    container_name: agresiones-service
+    depends_on:
+      - mysql-db
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql-db:3306/servicio
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: mosca_311
+    ports:
+      - "8085:8080"
+    networks:
+      - micro-red
+
+volumes:
+  mysql-data:
+networks:
+  micro-red:
+    driver: bridge
+```
+
+## Deployment steps
+
+<Steps>
+  <Step title="Clone or copy the source tree">
+    Ensure the directory containing `docker-compose.yml` has all service subdirectories as siblings:
+
+    ```
+    microservices/
+    ├── docker-compose.yml
+    ├── gestion-usuarios-service/
+    ├── alerta-congestion-service/
+    ├── conteo-zona-service/
+    ├── personas_detectadas/
+    └── agresiones-service/
+    ```
+  </Step>
+
+  <Step title="(Optional) Update credentials">
+    Edit `docker-compose.yml` and replace every occurrence of `mosca_311` with a strong password. Keep the three `SPRING_DATASOURCE_PASSWORD` values in sync with `MYSQL_ROOT_PASSWORD`.
+  </Step>
+
+  <Step title="Build images and start all containers">
+    Run the following command from the directory that contains `docker-compose.yml`:
+
+    ```bash
+    docker compose up --build -d
+    ```
+
+    `--build` compiles each Spring Boot service into a Docker image. `-d` runs all containers in the background. The first build takes several minutes because Maven downloads dependencies.
+  </Step>
+
+  <Step title="Verify all containers are running">
+    ```bash
+    docker compose ps
+    ```
+
+    All six containers (`mysql-db` plus the five services) should show status `running`.
+  </Step>
+
+  <Step title="Check service logs">
+    If a container fails to start, inspect its logs:
+
+    ```bash
+    docker logs gestion-usuarios-service
+    docker logs agresiones-service
+    docker logs alerta-congestion-service
+    docker logs conteo-zona-service
+    docker logs personas_detectadas
+    docker logs mysql-db
+    ```
+
+    A healthy Spring Boot service prints `Started ... in X.XXX seconds` near the end of its log.
+  </Step>
+</Steps>
+
+## Ports reference
+
+| Container | Host port | Container port | Service |
+|---|---|---|---|
+| `mysql-db` | `3307` | `3306` | MySQL 8 |
+| `gestion-usuarios-service` | `8081` | `8080` | User management |
+| `alerta-congestion-service` | `8082` | `8080` | Congestion alerts |
+| `conteo-zona-service` | `8083` | `8080` | Zone counting |
+| `personas_detectadas` | `8084` | `8080` | Detected persons |
+| `agresiones-service` | `8085` | `8080` | Aggression detection |
+
+<Note>
+  MySQL is exposed on host port `3307` (not `3306`) to avoid conflicts with a locally installed MySQL instance. Connect with: `mysql -h 127.0.0.1 -P 3307 -u root -p servicio`
+</Note>
+
+## Stopping the services
+
+```bash
+# Stop and remove containers, but keep the mysql-data volume
+docker compose down
+
+# Stop, remove containers, AND delete all MySQL data
+docker compose down -v
+```
+
+## Volume management
+
+MySQL data is stored in the named Docker volume `mysql-data`. This volume persists across `docker compose down` and restarts, so your data survives routine deployments.
+
+To back up the volume before a destructive operation:
+
+```bash
+docker run --rm \
+  -v mysql-data:/data \
+  -v $(pwd):/backup \
+  busybox tar czf /backup/mysql-data-backup.tar.gz /data
+```
+
+To restore:
+
+```bash
+docker run --rm \
+  -v mysql-data:/data \
+  -v $(pwd):/backup \
+  busybox tar xzf /backup/mysql-data-backup.tar.gz -C /
+```

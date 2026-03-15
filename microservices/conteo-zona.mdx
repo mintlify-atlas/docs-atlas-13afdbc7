@@ -1,0 +1,105 @@
+---
+title: 'Zone counting service'
+description: 'REST API reference for conteo-zona-service: querying per-zone person counts by exact timestamp or time range.'
+---
+
+The zone counting service stores and exposes per-cell crowd counts produced by the vision pipeline. Unlike congestion alerts (which fire only when a threshold is exceeded), this service records every periodic count snapshot so the dashboard can render historical heatmaps and trend charts.
+
+The service runs on port `8083`.
+
+## Technology
+
+- **Spring Boot 3.x**, Java 17
+- **Spring Data JPA** / Hibernate
+- **Spring Security** (all endpoints permitted)
+- Base path: `/conteo`
+
+## Data model
+
+The `ConteoZona` entity maps to the `conteo_zona` table.
+
+| Field | Java type | Column | Description |
+|---|---|---|---|
+| `id` | `Integer` | `id` (PK, auto-increment) | Unique record identifier |
+| `fila` | `Integer` | `fila` | Row index of the grid cell |
+| `columna` | `Integer` | `columna` | Column index of the grid cell |
+| `cantidad` | `Integer` | `cantidad` | Number of people counted in the cell at `timestamp` |
+| `timestamp` | `LocalDateTime` | `timestamp` | Date and time of the count snapshot |
+
+## Endpoints
+
+### Get counts by exact timestamp
+
+```
+GET /conteo/por-fecha
+```
+
+Returns all zone-count records whose `timestamp` exactly matches the given value. Use this endpoint to retrieve the full grid snapshot for a specific instant.
+
+**Query parameter**
+
+| Parameter | Type | Format | Description |
+|---|---|---|---|
+| `timestamp` | `LocalDateTime` | ISO 8601 (`2026-03-15T10:30:00`) | The exact timestamp to match |
+
+**Example request**
+
+```bash
+curl "http://localhost:8083/conteo/por-fecha?timestamp=2026-03-15T10:30:00"
+```
+
+**Response — 200 OK**
+
+```json
+[
+  { "id": 101, "fila": 0, "columna": 0, "cantidad": 4, "timestamp": "2026-03-15T10:30:00" },
+  { "id": 102, "fila": 0, "columna": 1, "cantidad": 7, "timestamp": "2026-03-15T10:30:00" },
+  { "id": 103, "fila": 1, "columna": 0, "cantidad": 2, "timestamp": "2026-03-15T10:30:00" }
+]
+```
+
+---
+
+### Get counts by time range
+
+```
+GET /conteo/por-rango
+```
+
+Returns all zone-count records whose `timestamp` falls within the given range. Use this endpoint to fetch data for trend charts or heatmap animations.
+
+**Query parameters**
+
+| Parameter | Type | Format | Description |
+|---|---|---|---|
+| `desde` | `LocalDateTime` | ISO 8601 | Start of the time range (inclusive) |
+| `hasta` | `LocalDateTime` | ISO 8601 | End of the time range (inclusive) |
+
+**Example request**
+
+```bash
+curl "http://localhost:8083/conteo/por-rango\
+  ?desde=2026-03-15T10:00:00\
+  &hasta=2026-03-15T11:00:00"
+```
+
+**Response — 200 OK**
+
+```json
+[
+  { "id": 80,  "fila": 0, "columna": 0, "cantidad": 3, "timestamp": "2026-03-15T10:00:00" },
+  { "id": 81,  "fila": 0, "columna": 1, "cantidad": 5, "timestamp": "2026-03-15T10:00:00" },
+  { "id": 101, "fila": 0, "columna": 0, "cantidad": 4, "timestamp": "2026-03-15T10:30:00" }
+]
+```
+
+Returns an empty array `[]` if no records exist in the requested range.
+
+## Relationship to congestion alerts
+
+Both `conteo-zona-service` and `alerta-congestion-service` use a `fila`/`columna` grid coordinate system that maps onto the same camera frame. The key difference is:
+
+- `conteo_zona` — every snapshot, every cell, every interval.
+- `alertas_congestion` — only cells that breached the occupancy threshold.
+
+Use `/conteo/por-rango` to reconstruct full historical heatmaps; use `/alertas/get` to display only the incidents that required attention.

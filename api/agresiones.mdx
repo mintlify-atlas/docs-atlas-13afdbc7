@@ -1,0 +1,280 @@
+---
+title: "Aggressions API"
+description: "Store and query aggression events detected by the YOLO + DeepSORT pipeline."
+---
+
+<Info>
+  Base URL: `http://localhost:8085`  
+  Database table: `agresiones_detectadas`
+</Info>
+
+The aggressions service persists every physical altercation event detected from video frames. Each record captures the persons involved, kinematic signals (hand and torso velocities), and the pixel distance between them at the moment of detection.
+
+---
+
+## The `Agresion` object
+
+<ResponseField name="id" type="number">
+  Auto-generated primary key.
+</ResponseField>
+
+<ResponseField name="timestamp" type="string">
+  ISO 8601 date-time when the event was detected (e.g. `"2026-03-15T14:32:00"`).
+</ResponseField>
+
+<ResponseField name="videoNombre" type="string">
+  File name of the source video (e.g. `"cam_entrada_2026-03-15.mp4"`).
+</ResponseField>
+
+<ResponseField name="frameNum" type="number">
+  Zero-based frame index within the video at which the event was flagged.
+</ResponseField>
+
+<ResponseField name="cantPersonas" type="number">
+  Total number of persons present in the frame.
+</ResponseField>
+
+<ResponseField name="idInvolucrados" type="string">
+  Serialized list of DeepSORT track IDs for the individuals involved (e.g. `"[3, 7]"`).
+</ResponseField>
+
+<ResponseField name="tipoAgresion" type="string">
+  Human-readable description of the aggression type detected.
+</ResponseField>
+
+<ResponseField name="distanciaEntre" type="number">
+  Pixel distance between the two primary subjects at the moment of detection.
+</ResponseField>
+
+<ResponseField name="velocidadManos" type="string">
+  Serialized velocity readings for the hands of each tracked person (e.g. `"[12.4, 18.7]"`).
+</ResponseField>
+
+<ResponseField name="velocidadTorsos" type="string">
+  Serialized velocity readings for the torsos of each tracked person (e.g. `"[5.1, 6.3]"`).
+</ResponseField>
+
+---
+
+## Endpoints
+
+### Create aggression event
+
+```
+POST /agresiones
+```
+
+Persists a new aggression event. Typically called by the detection pipeline, not the frontend.
+
+#### Request body
+
+<ParamField body="timestamp" type="string" required>
+  Detection time in ISO 8601 format: `"2026-03-15T14:32:00"`.
+</ParamField>
+
+<ParamField body="videoNombre" type="string" required>
+  Source video file name.
+</ParamField>
+
+<ParamField body="frameNum" type="number" required>
+  Frame index at detection.
+</ParamField>
+
+<ParamField body="cantPersonas" type="number" required>
+  Number of people in the frame.
+</ParamField>
+
+<ParamField body="idInvolucrados" type="string" required>
+  Stringified array of DeepSORT track IDs.
+</ParamField>
+
+<ParamField body="tipoAgresion" type="string" required>
+  Label describing the aggression type.
+</ParamField>
+
+<ParamField body="distanciaEntre" type="number" required>
+  Pixel distance between subjects.
+</ParamField>
+
+<ParamField body="velocidadManos" type="string" required>
+  Stringified hand velocity array.
+</ParamField>
+
+<ParamField body="velocidadTorsos" type="string" required>
+  Stringified torso velocity array.
+</ParamField>
+
+#### Response — 200 OK
+
+Returns the saved `Agresion` object with its generated `id`.
+
+<CodeGroup>
+
+```bash curl
+curl --request POST \
+  --url http://localhost:8085/agresiones \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "timestamp": "2026-03-15T14:32:00",
+    "videoNombre": "cam_entrada_2026-03-15.mp4",
+    "frameNum": 1042,
+    "cantPersonas": 4,
+    "idInvolucrados": "[3, 7]",
+    "tipoAgresion": "golpe",
+    "distanciaEntre": 42.5,
+    "velocidadManos": "[12.4, 18.7]",
+    "velocidadTorsos": "[5.1, 6.3]"
+  }'
+```
+
+```javascript JavaScript
+const response = await fetch('http://localhost:8085/agresiones', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    timestamp: '2026-03-15T14:32:00',
+    videoNombre: 'cam_entrada_2026-03-15.mp4',
+    frameNum: 1042,
+    cantPersonas: 4,
+    idInvolucrados: '[3, 7]',
+    tipoAgresion: 'golpe',
+    distanciaEntre: 42.5,
+    velocidadManos: '[12.4, 18.7]',
+    velocidadTorsos: '[5.1, 6.3]',
+  }),
+});
+
+const agresion = await response.json();
+console.log(agresion.id);
+```
+
+</CodeGroup>
+
+---
+
+### List all aggression events
+
+```
+GET /agresiones
+```
+
+Returns all records in the `agresiones_detectadas` table.
+
+#### Response — 200 OK
+
+Array of `Agresion` objects.
+
+<CodeGroup>
+
+```bash curl
+curl http://localhost:8085/agresiones
+```
+
+```javascript JavaScript
+const response = await fetch('http://localhost:8085/agresiones');
+const agresiones = await response.json();
+```
+
+</CodeGroup>
+
+**Example response**
+
+```json
+[
+  {
+    "id": 1,
+    "timestamp": "2026-03-15T14:32:00",
+    "videoNombre": "cam_entrada_2026-03-15.mp4",
+    "frameNum": 1042,
+    "cantPersonas": 4,
+    "idInvolucrados": "[3, 7]",
+    "tipoAgresion": "golpe",
+    "distanciaEntre": 42.5,
+    "velocidadManos": "[12.4, 18.7]",
+    "velocidadTorsos": "[5.1, 6.3]"
+  }
+]
+```
+
+---
+
+### Get aggression event by ID
+
+```
+GET /agresiones/{id}
+```
+
+#### Path parameters
+
+<ParamField path="id" type="number" required>
+  The numeric ID of the aggression record.
+</ParamField>
+
+#### Response
+
+| Status | Description                          |
+|--------|--------------------------------------|
+| `200`  | Returns the matching `Agresion` object |
+| `404`  | No record found for the given ID     |
+
+<CodeGroup>
+
+```bash curl
+curl http://localhost:8085/agresiones/1
+```
+
+```javascript JavaScript
+const response = await fetch('http://localhost:8085/agresiones/1');
+if (response.ok) {
+  const agresion = await response.json();
+}
+```
+
+</CodeGroup>
+
+---
+
+### Get total count
+
+```
+GET /agresiones/count
+```
+
+Returns the total number of aggression events stored in the database.
+
+#### Response — 200 OK
+
+A single integer value.
+
+```json
+47
+```
+
+<CodeGroup>
+
+```bash curl
+curl http://localhost:8085/agresiones/count
+```
+
+```javascript JavaScript
+const response = await fetch('http://localhost:8085/agresiones/count');
+const total = await response.json();
+console.log(`Total events: ${total}`);
+```
+
+</CodeGroup>
+
+---
+
+### Health check
+
+```
+GET /agresiones/ping
+```
+
+Returns the string `pong` to confirm the service is running.
+
+```bash
+curl http://localhost:8085/agresiones/ping
+# pong
+```

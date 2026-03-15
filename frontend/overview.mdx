@@ -1,0 +1,128 @@
+---
+title: 'Frontend overview'
+description: 'HTML/Bootstrap/JavaScript frontend for Espacios Seguros IA: pages, authentication flow, role-based routing, and technology stack.'
+---
+
+The Espacios Seguros IA frontend is a collection of static HTML pages that communicate with the Spring Boot microservices using the browser's `fetch()` API. There is no build step — open the files in a browser or serve them from any static file host.
+
+## Technology stack
+
+| Technology | Version | Role |
+|---|---|---|
+| Bootstrap | 5.3.3 | Responsive layout, forms, navbar, offcanvas sidebar |
+| Chart.js | latest CDN | Bar, line, pie, radar, doughnut, and grouped charts |
+| Vanilla JavaScript | ES2017+ | `fetch()` calls, DOM manipulation, `sessionStorage` |
+
+All dependencies load from CDN — no `npm install` or bundler required.
+
+## Page inventory
+
+| File | Purpose |
+|---|---|
+| `index.html` | Login form; authenticates the operator and routes to the correct panel |
+| `admin_panel.html` | Admin dashboard for creating users, changing roles, resetting passwords, and toggling account status |
+| `agresiones_panel.html` | Aggression events viewer with date-range filter, bar chart by type, and grouped alert list |
+| `alertas.html` | Congestion alerts dashboard with date-range filter, multi-zone line chart, and alert list |
+| `conteo_zona.html` | Zone counting dashboard with date-range and zone filters plus a grouped bar chart |
+| `deteccion.html` | Weekly activity view showing detection counts grouped by day of week |
+| `ip_cam.html` | IP camera / live video viewer for MJPEG streams or local MP4 demos |
+| `trash_dashboard.html` | Trash detection analytics with summary table and a carousel of six Chart.js charts |
+
+## Authentication
+
+The login page posts credentials to the user management microservice and stores the returned user object in `sessionStorage`.
+
+```javascript login form submit handler
+form.addEventListener('submit', e => {
+  e.preventDefault();
+
+  const nombre = usuarioInput.value;
+  const password = passwordInput.value;
+
+  fetch('http://localhost:8081/usuarios/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ nombre: nombre, password: password }),
+  })
+    .then(res => {
+      if (!res.ok) throw new Error('Credenciales incorrectas');
+      return res.json();
+    })
+    .then(usuario => {
+      sessionStorage.setItem("usuario", JSON.stringify(usuario));
+
+      if (usuario.rol === 0) {
+        window.location.href = "admin_panel.html";
+      } else {
+        window.location.href = "usuario_panel.html";
+      }
+    })
+    .catch(err => {
+      loginError.textContent = err.message;
+      loginError.style.display = 'block';
+      usuarioInput.classList.add('is-invalid');
+      passwordInput.classList.add('is-invalid');
+    });
+});
+```
+
+## Role-based routing
+
+After a successful login, the frontend reads the `rol` field from the server response and redirects accordingly:
+
+| `rol` value | Redirect target |
+|---|---|
+| `0` | `admin_panel.html` (administrator) |
+| `1` | `usuario_panel.html` (standard user) |
+
+Every protected page checks `sessionStorage` on load. If no session exists, or if the stored role does not match the required role, the page redirects back to `index.html`.
+
+```javascript session guard (used on each protected page)
+const usuario = JSON.parse(sessionStorage.getItem("usuario"));
+if (!usuario || usuario.rol !== 0) {
+  window.location.href = "index.html";
+}
+```
+
+## File structure
+
+<Tree>
+  <Tree.Folder name="frontend" defaultOpen>
+    <Tree.File name="index.html" />
+    <Tree.File name="admin_panel.html" />
+    <Tree.File name="agresiones_panel.html" />
+    <Tree.File name="alertas.html" />
+    <Tree.File name="conteo_zona.html" />
+    <Tree.File name="deteccion.html" />
+    <Tree.File name="ip_cam.html" />
+    <Tree.File name="trash_dashboard.html" />
+    <Tree.Folder name="js">
+      <Tree.File name="dashboard.js" />
+      <Tree.File name="login.js" />
+    </Tree.Folder>
+  </Tree.Folder>
+</Tree>
+
+## Navigation between pages
+
+Every dashboard page includes an offcanvas sidebar (Bootstrap `offcanvas-start`) accessible via a hamburger menu button. The sidebar links to all main sections:
+
+- **Usuarios** → `admin_panel.html`
+- **Alertas congestión** → `alertas.html`
+- **Conteo por zona** → `conteo_zona.html`
+- **Actividad** → `deteccion.html`
+- **Agresiones detectadas** → `agresiones_panel.html`
+- **Cerrar Sesión** — calls `logout()`, clears `sessionStorage`, and returns to `index.html`
+
+Most dashboard pages also display a **Cámara IP en vivo** button in the navbar that opens `ip_cam.html`.
+
+## Explore further
+
+<CardGroup cols={2}>
+  <Card title="Admin panel" icon="users" href="/frontend/admin-panel">
+    Create users, change roles, reset passwords, and toggle account status.
+  </Card>
+  <Card title="Detection dashboards" icon="chart-bar" href="/frontend/dashboards">
+    Aggression, congestion, zone counting, activity, trash detection, and IP camera views.
+  </Card>
+</CardGroup>

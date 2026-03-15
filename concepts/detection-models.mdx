@@ -1,0 +1,97 @@
+---
+title: "Detection models"
+description: "The YOLO and Roboflow models that power each detection module in Espacios Seguros IA."
+---
+
+Espacios Seguros IA uses four distinct models, each chosen for the specific demands of its detection task. Three are standard Ultralytics YOLO weights; one is a custom model trained and hosted on Roboflow.
+
+## Model overview
+
+| Model | Weight file | Task | Used in |
+|---|---|---|---|
+| YOLO11x-pose | `yolo11x-pose.pt` | Pose estimation (keypoints) | Aggression detection |
+| YOLOv8m | `yolov8m.pt` | Object detection (persons) | Crowd counting / zone tracking |
+| YOLOv8 custom | `runs/detect/yolov8m_entrenamiento8/weights/best.pt` | Object detection / segmentation | Trash segmentation |
+| Roboflow weapon model | `weapon_detection_v2-rdpq3` v2 | Object detection (weapons) | Weapon detection |
+
+<Info>
+  Download the official Ultralytics weights before running any script locally. Place the `.pt` files in a `models/` folder at the project root, and make sure the filename in your script matches exactly.
+
+  - YOLOv8m: `https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8m.pt`
+  - YOLOv8x: `https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8x.pt`
+  - YOLO11x-pose: download via `ultralytics` or the Ultralytics GitHub releases.
+</Info>
+
+## YOLO11x-pose — aggression detection
+
+The aggression module loads `yolo11x-pose.pt`, a pose-estimation model that returns 17 keypoints per detected person in addition to the bounding box.
+
+```python agresiones.py
+model = YOLO("yolo11x-pose.pt")
+results = model.predict(frame, conf=0.4, verbose=False)[0]
+```
+
+The confidence threshold is set to **0.4**. Only detections above this score are used to build the keypoint vectors passed to `detect_aggression()`.
+
+### Keypoint indices
+
+The COCO keypoint schema assigns a fixed index to each body landmark. The aggression module uses the following subset:
+
+| Index | Landmark | Variable in code |
+|---|---|---|
+| `0` | Head (nose) | `pose[0]` — target for head-strike detection |
+| `2` | Torso (left shoulder, used as center proxy) | `pose[2]` — proximity and push detection |
+| `9` | Right hand (right wrist) | `pose[9]` — hand speed and strike proximity |
+| `10` | Left hand (left wrist) | `pose[10]` — hand speed and strike proximity |
+
+## YOLOv8m — crowd counting
+
+The crowd-counting module uses `yolov8m.pt` for general object detection, filtered to class `0` (person):
+
+```python conteo_area.py
+model = YOLO("yolov8m.pt")
+results = model.track(frame, persist=True, conf=0.4, classes=[0], tracker="bytetrack.yaml", verbose=False)
+```
+
+The confidence threshold is **0.4**. `persist=True` keeps track IDs stable across frames. Only the person class is requested to reduce noise from other objects in the scene.
+
+## YOLOv8 custom — trash segmentation
+
+The trash segmentation module uses a custom-trained YOLOv8 model fine-tuned for garbage detection:
+
+```python trash_segmentation_video.py
+model = YOLO('runs/detect/yolov8m_entrenamiento8/weights/best.pt')
+results = model.track(frame, persist=True)
+annotated = results[0].plot()
+```
+
+This weight file is the output of a local training run (`yolov8m_entrenamiento8`). You must train or supply this file separately — it is not available as a standard Ultralytics download.
+
+## Roboflow weapon model — weapon detection
+
+Weapon detection uses a custom model hosted on Roboflow, accessed via the Roboflow Python SDK:
+
+```python weapon_detection_collab.py
+from roboflow import Roboflow
+
+rf = Roboflow(api_key="...")
+project = rf.workspace("m-qczea").project("weapon_detection_v2-rdpq3")
+version = project.version(2)
+model = version.model
+```
+
+Inference is called per-frame with explicit confidence and overlap thresholds:
+
+```python weapon_detection_collab.py
+results = model.predict(frame, confidence=50, overlap=0.5).json()
+detections = sv.Detections.from_inference(results)
+```
+
+The confidence threshold is **50** (on a 0–100 scale) and the IoU overlap threshold is **0.5**. The model returns two classes:
+
+| Class ID | Label |
+|---|---|
+| `0` | `arma_blanca` (bladed weapon) |
+| `1` | `arma_fuego` (firearm) |
+
+Detections are passed to a `supervision` ByteTrack tracker before being written to the database, so each weapon instance carries a stable `track_id` for the cooldown logic.

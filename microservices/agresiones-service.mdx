@@ -1,0 +1,187 @@
+---
+title: 'Aggression detection service'
+description: 'REST API reference for agresiones-service: storing and querying aggression events produced by the YOLO/DeepSORT vision pipeline.'
+---
+
+The aggression detection service persists every aggression event that the Python vision pipeline identifies. It runs on port `8085` and writes records to the `agresiones_detectadas` table in the shared `servicio` database.
+
+## Technology
+
+- **Spring Boot 3.5.3**, Java 17
+- **Spring Data JPA** / Hibernate
+- **Spring Security** (all endpoints permitted)
+- Base path: `/agresiones`
+
+## Data model
+
+The `Agresion` entity maps to the `agresiones_detectadas` table.
+
+| Field | Java type | Column | Description |
+|---|---|---|---|
+| `id` | `Long` | `id` (PK, auto-increment) | Unique record identifier |
+| `timestamp` | `LocalDateTime` | `timestamp` | Date and time the event was recorded |
+| `videoNombre` | `String` | `video_nombre` | Name of the source video file or stream |
+| `frameNum` | `Integer` | `frame_num` | Frame number within the video where the event was detected |
+| `cantPersonas` | `Integer` | `cant_personas` | Number of people involved in the detected event |
+| `idInvolucrados` | `String` (LOB) | `id_involucrados` | Comma-separated or JSON list of DeepSORT track IDs for the people involved |
+| `tipoAgresion` | `String` (LOB) | `tipo_agresion` | Classification label(s) for the type of aggression detected |
+| `distanciaEntre` | `Double` | `distancia_entre` | Estimated distance between the involved individuals at the moment of detection |
+| `velocidadManos` | `String` (LOB) | `velocidad_manos` | Serialised hand-velocity data per person |
+| `velocidadTorsos` | `String` (LOB) | `velocidad_torsos` | Serialised torso-velocity data per person |
+
+<Info>
+  Fields annotated `@Lob` (`idInvolucrados`, `tipoAgresion`, `velocidadManos`, `velocidadTorsos`) are stored as `LONGTEXT` in MySQL and may contain JSON arrays or structured strings produced by the Python pipeline.
+</Info>
+
+## Endpoints
+
+### Create an aggression record
+
+```
+POST /agresiones
+```
+
+The Python detection script calls this endpoint to persist a new event. Returns the saved object including the auto-generated `id`.
+
+**Request body**
+
+```json
+{
+  "timestamp": "2026-03-15T14:32:00",
+  "videoNombre": "cam_01.mp4",
+  "frameNum": 1042,
+  "cantPersonas": 2,
+  "idInvolucrados": "[3, 7]",
+  "tipoAgresion": "golpe",
+  "distanciaEntre": 0.45,
+  "velocidadManos": "{\"3\": 12.4, \"7\": 9.8}",
+  "velocidadTorsos": "{\"3\": 3.1, \"7\": 4.2}"
+}
+```
+
+**Response — 200 OK**
+
+```json
+{
+  "id": 58,
+  "timestamp": "2026-03-15T14:32:00",
+  "videoNombre": "cam_01.mp4",
+  "frameNum": 1042,
+  "cantPersonas": 2,
+  "idInvolucrados": "[3, 7]",
+  "tipoAgresion": "golpe",
+  "distanciaEntre": 0.45,
+  "velocidadManos": "{\"3\": 12.4, \"7\": 9.8}",
+  "velocidadTorsos": "{\"3\": 3.1, \"7\": 4.2}"
+}
+```
+
+---
+
+### List all aggression records
+
+```
+GET /agresiones
+```
+
+Returns every record in the `agresiones_detectadas` table, ordered by database insertion order.
+
+**Response — 200 OK**
+
+```json
+[
+  {
+    "id": 1,
+    "timestamp": "2026-03-15T10:00:00",
+    "videoNombre": "cam_01.mp4",
+    "frameNum": 320,
+    "cantPersonas": 2,
+    "idInvolucrados": "[1, 4]",
+    "tipoAgresion": "empujon",
+    "distanciaEntre": 0.3,
+    "velocidadManos": "{\"1\": 8.0, \"4\": 6.5}",
+    "velocidadTorsos": "{\"1\": 2.0, \"4\": 1.8}"
+  }
+]
+```
+
+---
+
+### Get an aggression record by ID
+
+```
+GET /agresiones/{id}
+```
+
+Returns the record with the specified `id`, or `404 Not Found` if it does not exist.
+
+**Path parameter**
+
+| Parameter | Type | Description |
+|---|---|---|
+| `id` | `Long` | Aggression record ID |
+
+**Response — 200 OK** — returns the matching `Agresion` object.
+
+**Response — 404 Not Found** — no body.
+
+---
+
+### Count all aggression records
+
+```
+GET /agresiones/count
+```
+
+Returns the total number of records stored in the table as a plain `Long`.
+
+**Response — 200 OK**
+
+```json
+142
+```
+
+---
+
+### Health check
+
+```
+GET /agresiones/ping
+```
+
+Lightweight liveness check. Returns the plain string `pong` with no JSON wrapping. Use this endpoint to confirm the service is up before sending detection payloads.
+
+**Response — 200 OK**
+
+```
+pong
+```
+
+## Integration with the Python pipeline
+
+The YOLO/DeepSORT detection scripts send a `POST /agresiones` request after each confirmed aggression event. A typical integration loop looks like this:
+
+```python
+import requests
+
+url = "http://localhost:8085/agresiones"
+
+payload = {
+    "timestamp": detection.timestamp.isoformat(),
+    "videoNombre": video_name,
+    "frameNum": frame_index,
+    "cantPersonas": len(involucrados),
+    "idInvolucrados": str(involucrados),
+    "tipoAgresion": tipo,
+    "distanciaEntre": distancia,
+    "velocidadManos": str(vel_manos),
+    "velocidadTorsos": str(vel_torsos),
+}
+
+response = requests.post(url, json=payload)
+response.raise_for_status()
+```
+
+<Tip>
+  Call `GET /agresiones/ping` before starting a detection session to verify the service is reachable. If it returns anything other than `pong`, check the container logs with `docker logs agresiones-service`.
+</Tip>

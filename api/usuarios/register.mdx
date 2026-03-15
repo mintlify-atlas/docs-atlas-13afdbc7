@@ -1,0 +1,98 @@
+---
+title: "Register user"
+description: "Create a new user account in the Espacios Seguros IA platform."
+---
+
+<Info>
+  Base URL: `http://localhost:8081`
+</Info>
+
+## Endpoint
+
+```
+POST /usuarios/registro
+```
+
+Creates a new user account. The username (`nombre`) must be unique — the service returns `400 Bad Request` if the username is already taken.
+
+## Request body
+
+<ParamField body="nombre" type="string" required>
+  The unique display name / username for the account.
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  Plain-text password. Store and transmit over a secure channel in production.
+</ParamField>
+
+<ParamField body="rol" type="number" required>
+  Role assigned to the user.
+
+  | Value | Role  |
+  |-------|-------|
+  | `0`   | Admin |
+  | `1`   | User  |
+</ParamField>
+
+<ParamField body="status" type="boolean" required>
+  Account active state. Pass `true` to create an active account.
+</ParamField>
+
+## Response
+
+### 200 OK
+
+Returns a plain-text confirmation message.
+
+```
+Usuario registrado con exito
+```
+
+### 400 Bad Request
+
+Returned when the username is already taken or another validation error occurs.
+
+```
+El nombre de usuario ya existe
+```
+
+## Examples
+
+<CodeGroup>
+
+```bash curl
+curl --request POST \
+  --url http://localhost:8081/usuarios/registro \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "nombre": "ana_lopez",
+    "password": "s3cur3pass",
+    "rol": 1,
+    "status": true
+  }'
+```
+
+```javascript JavaScript
+const response = await fetch('http://localhost:8081/usuarios/registro', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    nombre: 'ana_lopez',
+    password: 's3cur3pass',
+    rol: 1,
+    status: true,
+  }),
+});
+
+const message = await response.text();
+console.log(message); // "Usuario registrado con exito"
+```
+
+</CodeGroup>
+
+## Error responses
+
+| Status | Cause                         |
+|--------|-------------------------------|
+| `400`  | Username already taken        |
+| `400`  | Missing or invalid body field |

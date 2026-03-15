@@ -1,0 +1,295 @@
+---
+title: "Trash detection API"
+description: "Query trash detection statistics collected from video analysis using instance segmentation."
+---
+
+<Info>
+  Base URL: `http://localhost:8080` (run separately — not in `docker-compose.yml`)  
+  Database: MongoDB, collection `detections`
+</Info>
+
+The trash detection service connects to a MongoDB Atlas cluster and exposes analytics endpoints over the `detections` collection. Each document in the collection represents a single trash detection event captured from a video frame.
+
+---
+
+## The detection document
+
+<ResponseField name="_id" type="string">
+  MongoDB ObjectId.
+</ResponseField>
+
+<ResponseField name="id" type="number">
+  Numeric label identifier (`etiqueta_id`).
+</ResponseField>
+
+<ResponseField name="etiqueta" type="string">
+  Human-readable trash category label (e.g. `"basura"`, `"plastico"`).
+</ResponseField>
+
+<ResponseField name="conteo" type="number">
+  Number of instances detected in this event.
+</ResponseField>
+
+<ResponseField name="total" type="number">
+  Cumulative total for this label up to this record.
+</ResponseField>
+
+<ResponseField name="dia_semana" type="string">
+  Day of the week of the detection (e.g. `"Lunes"`, `"Martes"`).
+</ResponseField>
+
+<ResponseField name="fecha_hora" type="string">
+  ISO 8601 date-time of the detection.
+</ResponseField>
+
+---
+
+## Endpoints
+
+### Health check
+
+```
+GET /api
+```
+
+Returns the string `Ol rait` to confirm the service is up.
+
+```bash
+curl http://localhost:8080/api
+# Ol rait
+```
+
+---
+
+### Ping MongoDB
+
+```
+GET /api/ping
+```
+
+Runs a MongoDB `ping` command and returns the result.
+
+```bash
+curl http://localhost:8080/api/ping
+# MongoDB PING OK: {"ok": 1.0}
+```
+
+---
+
+### List all detections
+
+```
+GET /api/detections
+```
+
+Returns every document in the `detections` collection.
+
+<CodeGroup>
+
+```bash curl
+curl http://localhost:8080/api/detections
+```
+
+```javascript JavaScript
+const response = await fetch('http://localhost:8080/api/detections');
+const detections = await response.json();
+```
+
+</CodeGroup>
+
+**Example response**
+
+```json
+[
+  {
+    "_id": "6612a3f0e4b0d1c2a3f4b5c6",
+    "id": 2,
+    "etiqueta": "plastico",
+    "conteo": 3,
+    "total": 48,
+    "dia_semana": "Lunes",
+    "fecha_hora": "2026-03-15T09:15:00"
+  }
+]
+```
+
+---
+
+### Totals by label
+
+```
+GET /api/totales
+```
+
+Returns the cumulative detection count grouped by trash category label.
+
+<ResponseField name="etiqueta" type="string">
+  Trash category label.
+</ResponseField>
+
+<ResponseField name="total" type="number">
+  Total number of detections for this label.
+</ResponseField>
+
+**Example response**
+
+```json
+[
+  { "etiqueta": "basura", "total": 120 },
+  { "etiqueta": "plastico", "total": 87 }
+]
+```
+
+---
+
+### Proportions by label
+
+```
+GET /api/proporciones
+```
+
+Returns each label's share of total detections as a decimal proportion.
+
+<ResponseField name="etiqueta" type="string">
+  Trash category label.
+</ResponseField>
+
+<ResponseField name="proporcion" type="number">
+  Proportion of total detections (0.0 – 1.0).
+</ResponseField>
+
+**Example response**
+
+```json
+[
+  { "etiqueta": "basura", "proporcion": 0.58 },
+  { "etiqueta": "plastico", "proporcion": 0.42 }
+]
+```
+
+---
+
+### Detections by date
+
+```
+GET /api/por-fecha
+```
+
+Returns daily detection counts across all labels.
+
+<ResponseField name="fecha" type="string">
+  Calendar date in `YYYY-MM-DD` format.
+</ResponseField>
+
+<ResponseField name="conteo" type="number">
+  Total detections on that date.
+</ResponseField>
+
+---
+
+### Detections by day of week
+
+```
+GET /api/por-dia-semana
+```
+
+Returns detection counts aggregated by day of the week.
+
+<ResponseField name="dia" type="string">
+  Day name (e.g. `"Lunes"`).
+</ResponseField>
+
+<ResponseField name="conteo" type="number">
+  Total detections for that weekday.
+</ResponseField>
+
+---
+
+### Weekday total
+
+```
+GET /api/conteo/entre-semana
+```
+
+Returns the total detection count for Monday–Friday only.
+
+<ResponseField name="conteo" type="number">
+  Total weekday detections.
+</ResponseField>
+
+---
+
+### Weekend total
+
+```
+GET /api/conteo/fin-semana
+```
+
+Returns the total detection count for Saturday and Sunday only.
+
+<ResponseField name="conteo" type="number">
+  Total weekend detections.
+</ResponseField>
+
+---
+
+### Detections by label and day
+
+```
+GET /api/conteo/desecho-dia
+```
+
+Returns a breakdown of detection counts per trash category per day of the week.
+
+<ResponseField name="etiqueta" type="string">
+  Trash category label.
+</ResponseField>
+
+<ResponseField name="dia" type="string">
+  Day name.
+</ResponseField>
+
+<ResponseField name="conteo" type="number">
+  Detection count for this label on this day.
+</ResponseField>
+
+**Example response**
+
+```json
+[
+  { "etiqueta": "plastico", "dia": "Lunes", "conteo": 14 },
+  { "etiqueta": "basura",   "dia": "Lunes", "conteo": 21 }
+]
+```
+
+---
+
+### Debug endpoints
+
+<AccordionGroup>
+  <Accordion title="GET /api/test-count">
+    Returns the raw document count from the `detections` MongoDB collection. Useful for verifying that data is flowing from the detection pipeline.
+
+    ```bash
+    curl http://localhost:8080/api/test-count
+    # 207
+    ```
+  </Accordion>
+  <Accordion title="GET /api/db-info">
+    Returns the connected MongoDB database name and the list of collection names.
+
+    ```json
+    {
+      "database": "MongoDB",
+      "collections": ["detections"]
+    }
+    ```
+  </Accordion>
+  <Accordion title="GET /api/all-dbs">
+    Lists all databases visible to the connected MongoDB client.
+
+    ```json
+    ["admin", "local", "MongoDB"]
+    ```
+  </Accordion>
+</AccordionGroup>

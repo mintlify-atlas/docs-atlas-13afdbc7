@@ -1,0 +1,83 @@
+---
+title: "System architecture"
+description: "How the AI detection layer, backend microservices, and frontend dashboard connect to form Espacios Seguros IA."
+---
+
+Espacios Seguros IA is built on three independent layers that work together: Python scripts perform AI inference, Spring Boot microservices store and serve detection data, and an HTML/JS dashboard presents that data to operators.
+
+<CardGroup cols={3}>
+  <Card title="AI detection layer" icon="brain">
+    Python scripts running YOLO and DeepSORT process video frames and write detection events directly to MySQL.
+  </Card>
+  <Card title="Backend microservices" icon="server">
+    Five Spring Boot REST APIs expose detection data over HTTP. All services share one MySQL instance deployed via Docker Compose.
+  </Card>
+  <Card title="Frontend dashboard" icon="display">
+    An HTML/Bootstrap/JS interface queries the microservice APIs using `fetch()` to display alerts, counts, and user management.
+  </Card>
+</CardGroup>
+
+## Data flow
+
+<Steps>
+  <Step title="Video source">
+    A detection script opens a video file (MP4) or a live camera feed using OpenCV's `cv2.VideoCapture()`.
+  </Step>
+  <Step title="YOLO inference">
+    Each frame is passed to a YOLO model. Depending on the module, this produces bounding boxes, segmentation masks, or pose keypoints.
+  </Step>
+  <Step title="Detection event written to MySQL">
+    When the script confirms a detection (aggression, weapon, trash, or crowd threshold), it inserts a row directly into the MySQL database using `mysql.connector`.
+  </Step>
+  <Step title="Microservice API reads from MySQL">
+    Each Spring Boot service exposes REST endpoints (`GET`, `POST`) that read from and write to the shared `servicio` database.
+  </Step>
+  <Step title="Frontend dashboard queries the API">
+    The JavaScript dashboard calls each microservice endpoint via `fetch()` and renders the results in the browser.
+  </Step>
+</Steps>
+
+<Note>
+  The Python detection scripts connect **directly to MySQL** using `mysql.connector` — they do not go through the REST APIs. The microservice endpoints are used exclusively by the frontend and any external consumers.
+</Note>
+
+## Microservices
+
+All five services run inside Docker containers on the `micro-red` bridge network. They use the container hostname `mysql-db` to resolve the database, which means they can reach it by name rather than by IP address.
+
+| Service | Container name | Host port | Purpose |
+|---|---|---|---|
+| `gestion-usuarios-service` | `gestion-usuarios-service` | `8081` | User registration, login, and role management |
+| `alerta-congestion-service` | `alerta-congestion-service` | `8082` | Congestion alerts when zone counts exceed thresholds |
+| `conteo-zona-service` | `conteo-zona-service` | `8083` | Per-zone person counts and dwell-time records |
+| `personas_detectadas` | `personas_detectadas` | `8084` | Registry of every unique person ID seen by the system |
+| `agresiones-service` | `agresiones-service` | `8085` | Aggression detection events with type, speed, and frame metadata |
+
+All services listen on internal port `8080` and are mapped to their respective host ports in `docker-compose.yml`.
+
+## Docker network: `micro-red`
+
+The `micro-red` network is a Docker bridge network declared at the bottom of `docker-compose.yml`:
+
+```yaml docker-compose.yml
+networks:
+  micro-red:
+    driver: bridge
+```
+
+Every service — including `mysql-db` — joins this network. Because Docker's embedded DNS resolves container names on a bridge network, each Spring Boot service uses the JDBC URL below instead of a hard-coded IP:
+
+```yaml docker-compose.yml
+environment:
+  SPRING_DATASOURCE_URL: jdbc:mysql://mysql-db:3306/servicio
+```
+
+The `mysql-db` hostname resolves to the MySQL container automatically within `micro-red`. Services outside the network (for example, the Python scripts running locally or on Google Colab) connect to MySQL via its published host port `3307`.
+
+## Starting the stack
+
+```bash
+docker compose up --build
+```
+
+This builds each Spring Boot image, starts MySQL, waits for the `depends_on` conditions, and brings up all five microservices. The MySQL data is persisted in the named volume `mysql-data` so it survives container restarts.
